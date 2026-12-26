@@ -38,9 +38,25 @@
   // 开局
   // =========================================================
   A.pickOrigin = function (ds) {
+    UI.startMode = 'origin';
     UI.selOrigin = ds.id;
     const nEl = document.getElementById('st-name'), sEl = document.getElementById('st-surname');
     const nv = nEl ? nEl.value : '', sv = sEl ? sEl.value : '';
+    UI.renderStart();
+    const n2 = document.getElementById('st-name'), s2 = document.getElementById('st-surname');
+    if (n2) n2.value = nv; if (s2) s2.value = sv;
+  };
+  A.pickMode = function (ds) {
+    const nv = val('st-name', ''), sv = val('st-surname', '');
+    UI.startMode = ds.mode === 'role' ? 'role' : 'origin';
+    if (UI.startMode === 'role' && !UI.selRole) UI.selRole = (D.ROLE_STARTS && D.ROLE_STARTS[0] && D.ROLE_STARTS[0].id) || 'emperor';
+    UI.renderStart();
+    const n2 = document.getElementById('st-name'), s2 = document.getElementById('st-surname');
+    if (n2) n2.value = nv; if (s2) s2.value = sv;
+  };
+  A.pickRole = function (ds) {
+    const nv = val('st-name', ''), sv = val('st-surname', '');
+    UI.startMode = 'role'; UI.selRole = ds.id;
     UI.renderStart();
     const n2 = document.getElementById('st-name'), s2 = document.getElementById('st-surname');
     if (n2) n2.value = nv; if (s2) s2.value = sv;
@@ -49,9 +65,14 @@
     const nm = ((document.getElementById('st-name') || {}).value || '').trim();
     const sur = ((document.getElementById('st-surname') || {}).value || '').trim();
     let full;
-    if (nm && sur && !nm.startsWith(sur)) full = sur + nm; else full = nm || (sur ? sur + '郎' : '无名氏');
-    full = full.replace(/\s+/g, '').slice(0, 6) || '无名氏';
-    DT.main.startGame(UI.selOrigin, full);
+    if (nm && sur && !nm.startsWith(sur)) full = sur + nm; else full = nm || (sur ? sur + '郎' : '');
+    full = full.replace(/\s+/g, '').slice(0, 6) || '';
+    if (UI.startMode === 'role') {
+      const id = UI.selRole || (D.ROLE_STARTS[0] && D.ROLE_STARTS[0].id) || 'emperor';
+      DT.main.startGame('scholar', full, id);
+    } else {
+      DT.main.startGame(UI.selOrigin, full || '无名氏');
+    }
   };
   A.openLoadFromStart = function () {
     const slots = DT.Save.slots().filter(s => s.exists);
@@ -91,7 +112,7 @@
     if (c.alive && (c.role === 'scholar')) bod += '<div class="tiny muted" style="margin-top:6px">在野贤才，可于「任务 → 访贤」中延请入幕。</div>';
     const acts = [{ label: '关闭', cls: 'ghost' }];
     // 适龄未婚女子可提亲
-    if (c.alive && c.gender === 'female' && c.age >= 18 && !c.husbandId && c.familyId !== 'fam_player') {
+    if (c.alive && c.gender === 'female' && c.age >= 18 && !c.husbandId && c.familyId !== (P().familyId || 'fam_player')) {
       const type = (P().wives || []).length ? 'concubine' : 'wife';
       const cm = sim.canMarry(c.id, type);
       if (cm.ok) acts.unshift({ label: type === 'wife' ? '迎娶为正妻' : '纳为侧室', cls: 'primary', fn: () => { setTimeout(() => A.marryOpen({ cid: c.id, type }), 30); } });
@@ -239,9 +260,10 @@
     p.money -= 80;
     const ch = clamp(0.24 + p.renown / 240 + (p.skills.wai || 0) / 260 + (p.attrs.mei - 50) / 300 + (p.rank || 0) * 0.02, 0.05, 0.9);
     if (Math.random() < ch) {
-      c.role = 'follower'; c.post = '家臣'; c.faction = p.faction; c.familyId = 'fam_player'; c.hidden = false; c.rel = 62;
+      const pfid = p.familyId || 'fam_player';
+      c.role = 'follower'; c.post = '家臣'; c.faction = p.faction; c.familyId = pfid; c.hidden = false; c.rel = 62;
       c.formerFaction = c.formerFaction || null;
-      st.families.fam_player.members.push(c.id);
+      if (st.families[pfid]) st.families[pfid].members.push(c.id);
       p.renown += 4;
       DT.chronicle('【纳贤】' + p.name + ' 礼聘名士 ' + c.name + ' 入幕', 'world');
       toast(c.name + ' 感君诚意，愿入幕为家臣', 'good');
@@ -268,6 +290,8 @@
         if (c.faction === facId) return true;
         if (c.faction === 'player') return true;
         if (c.familyId === 'fam_player') return true;
+        if (c.familyId && c.familyId === p.familyId) return true;
+        if (c.familyId === 'fam_yan' && facId === 'dayan') return true;
         if (c.role === 'scholar') return true;
         if (c.faction === 'dayan' && (facId === 'dayan')) return true;
         return false;
@@ -868,5 +892,53 @@
   };
   A.newGameConfirm = function () {
     UI.confirm('重开新局', '将舍弃当前世界，另起新局。此操作不可恢复。', () => { DT.Save.save('auto'); UI.closePanel(); DT.main.toStart(); }, '重开', 'primary');
+  };
+
+  // =========================================================
+  // 作弊模式（设置 → 作弊）
+  // =========================================================
+  A.cheatToggle = function (ds) {
+    const st = S(); if (!st) return;
+    st.flags.cheat = ds.on === '1';
+    toast(st.flags.cheat ? '作弊模式已开启，可自定义各项数值' : '作弊模式已关闭', st.flags.cheat ? 'gold' : 'info');
+    if (UI.panel === 'system') UI.renderPanel(true);
+    UI.updateTop(true);
+  };
+  A.cheatApply = function () {
+    const st = S(), p = P(); if (!st || !st.flags.cheat) return toast('请先开启作弊模式', 'bad');
+    const get = (id, def) => { const e = document.getElementById(id); const v = e ? parseFloat(e.value) : NaN; return isNaN(v) ? def : v; };
+    const cl = (v, a, b) => Math.max(a, Math.min(b, v));
+    p.money = Math.round(cl(get('ch-money', p.money || 0), -9999999, 999999999));
+    p.food = Math.round(cl(get('ch-food', p.food || 0), 0, 999999));
+    p.renown = Math.round(cl(get('ch-renown', p.renown || 0), 0, 999999));
+    p.prestige = Math.round(cl(get('ch-prestige', p.prestige || 0), 0, 9999));
+    p.level = Math.round(cl(get('ch-level', p.level || 1), 1, 99));
+    p.morale = Math.round(cl(get('ch-morale', p.morale || 0), 0, 100));
+    const hp = Math.round(cl(get('ch-hp', p.hp || 100), 1, 99999));
+    p.maxHp = Math.max(p.maxHp || 100, hp); p.hp = hp;
+    p.merit = Math.round(cl(get('ch-merit', p.merit || 0), 0, 999999));
+    p.honor = Math.round(cl(get('ch-honor', p.honor || 0), -9999, 9999));
+    p.attrs = p.attrs || {}; p.skills = p.skills || {};
+    for (const k in p.attrs) p.attrs[k] = Math.round(cl(get('ch-attr-' + k, p.attrs[k]), 1, 200));
+    for (const k in p.skills) p.skills[k] = Math.round(cl(get('ch-skill-' + k, p.skills[k]), 1, 200));
+    p.troops = p.troops || {};
+    for (const k in D.TROOPS) {
+      const n = Math.round(cl(get('ch-troop-' + k, p.troops[k] || 0), 0, 99999));
+      if (n > 0) p.troops[k] = n; else delete p.troops[k];
+    }
+    p.inv = Object.assign({}, p.troops);
+    p.partyCap = sim.partyCap();
+    toast('作弊修改已生效', 'gold');
+    refresh();
+  };
+  A.cheatQuick = function (ds) {
+    const st = S(), p = P(); if (!st || !st.flags.cheat) return toast('请先开启作弊模式', 'bad');
+    if (ds.k === 'money') p.money = (p.money || 0) + 1000;
+    else if (ds.k === 'food') p.food = (p.food || 0) + 100;
+    else if (ds.k === 'renown') p.renown = (p.renown || 0) + 100;
+    else if (ds.k === 'allmax') { for (const k in p.attrs) p.attrs[k] = 99; for (const k in p.skills) p.skills[k] = 99; }
+    else if (ds.k === 'army') { p.troops = p.troops || {}; for (const k in D.TROOPS) p.troops[k] = (p.troops[k] || 0) + 100; p.inv = Object.assign({}, p.troops); p.partyCap = sim.partyCap(); }
+    toast('已生效', 'gold');
+    refresh();
   };
 })(typeof window !== 'undefined' ? window : globalThis);

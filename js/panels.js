@@ -52,7 +52,7 @@
       html.push('<div class="card hi"><div class="row" style="align-items:flex-start">' + UI.avat(p, 'xl') +
         '<div class="grow"><h4 style="font-size:19px">' + esc(p.name) + ' <span class="muted small">字' + esc(p.courtesy || '—') + '</span></h4>' +
         '<div class="tiny muted" style="margin-bottom:4px">' + (p.gender === 'female' ? '女' : '男') + ' · ' + p.age + ' 岁 · ' + esc(p.originName || '布衣') + ' · 性情' + esc(p.style || '清流') + '</div>' +
-        '<div>' + (p.title ? rankTag(p) : '<span class="tag">布衣</span>') + (ap.map(a => '<span class="tag gold">' + esc(D.OFFICES[a.office].name) + '</span>').join('')) + (p.role === 'emperor' ? '<span class="tag red">九五之尊</span>' : '') + (p.traits || []).map(t => '<span class="tag">' + esc(t) + '</span>').join('') + '</div></div></div>' +
+        '<div>' + (p.title ? rankTag(p) : (p.post ? '' : '<span class="tag">布衣</span>')) + (ap.map(a => '<span class="tag gold">' + esc(D.OFFICES[a.office].name) + '</span>').join('')) + (p.role === 'emperor' ? '<span class="tag red">九五之尊</span>' : '') + (p.traits || []).map(t => '<span class="tag">' + esc(t) + '</span>').join('') + '</div></div></div>' +
         '<div class="row" style="margin-top:8px"><a class="lnk" data-act="familyPanel">家族</a><span class="muted">·</span><a class="lnk" data-act="openPanel" data-panel="court">朝廷</a><span class="muted">·</span><a class="lnk" data-act="openPanel" data-panel="army">队伍</a></div></div>');
 
       html.push(UI.sec('六维属性', '消耗属性点可各加 3 点'));
@@ -125,7 +125,7 @@
         html.push('<div class="card"><div class="grid g2">' + ['册封官员 · 任命官职', '赐爵 · 封赏功臣', '分封藩王 · 裂土封侯', '任命地方 · 州牧县令', '发布圣旨 · 十二类诏令', '全国赋税 · 加减税诏', '国家战争 · 讨伐诏', '外交政策 · 盟战和贡', '赦免 · 大赦天下', '处决 · 刑戮立威', '废官 · 罢黜百官', '立储 · 定国本', '退位 · 禅让大位'].map(x => '<div class="li" style="padding:4px 0">' + x + '</div>').join('') + '</div><div class="tiny muted" style="margin-top:6px">登基后，此等权柄皆归你掌握。</div></div>');
       }
     }
-    return { title: '人物', sub: p.name + ' · ' + (p.title || '布衣') + (p.post ? ' · ' + p.post : ''), html: html.join('') };
+    return { title: '人物', sub: p.name + ' · ' + (p.title || p.post || '布衣') + (p.post && p.title ? ' · ' + p.post : ''), html: html.join('') };
   }
 
   function claimBlock() {
@@ -200,7 +200,7 @@
   // 家族面板
   // =========================================================
   function pFamily(tab) {
-    const p = P(), st = S(), fam = st.families.fam_player || { prestige: 20, members: [] };
+    const p = P(), st = S(), pfamId = p.familyId || 'fam_player', fam = st.families[pfamId] || { prestige: 20, members: [] };
     const wives = (p.wives || []).map(id => st.chars[id]).filter(Boolean);
     const con = (p.concubines || []).map(id => st.chars[id]).filter(Boolean);
     const kids = (p.children || []).map(id => st.chars[id]).filter(Boolean);
@@ -228,7 +228,7 @@
 
     // 提亲候选
     html.push(UI.sec('提亲', '迎娶正妻 1 位，纳侧室至多 4 位'));
-    const cands = Object.values(st.chars).filter(c => c.alive && c.gender === 'female' && c.age >= 18 && c.age <= 36 && !c.husbandId && c.familyId !== 'fam_player')
+    const cands = Object.values(st.chars).filter(c => c.alive && c.gender === 'female' && c.age >= 18 && c.age <= 36 && !c.husbandId && c.familyId !== pfamId)
       .sort((a, b) => ((st.families[b.familyId] ? st.families[b.familyId].prestige : 30) - (st.families[a.familyId] ? st.families[a.familyId].prestige : 30)));
     if (!cands.length) html.push('<div class="card muted">眼下并无可议亲的适龄女子。</div>');
     else {
@@ -271,11 +271,29 @@
         '</div><div class="tiny muted" style="margin:6px 0 2px">稳定</div>' + U.bar(df.stability, 100, df.stability < 45 ? 'red' : 'jade') + '</div></div>' +
         (isPlayerRuler ? '<div class="row" style="margin-top:8px"><button class="btn sm primary" data-act="openPanel" data-panel="court" data-tab="edict">颁布圣旨</button><button class="btn sm gold" data-act="openPanel" data-panel="court" data-tab="memorial">批阅奏折</button><button class="btn sm" data-act="openPanel" data-panel="court" data-tab="vassal">藩国</button></div>' : '') + '</div>');
 
+      // 藩王视角：本藩概况
+      if (p.role === 'prince' && st.factions[p.faction]) {
+        const mf = st.factions[p.faction];
+        html.push(UI.sec('本藩 · ' + mf.name, '你在位'));
+        html.push('<div class="card hi"><div class="row" style="align-items:flex-start">' + UI.avat(p, 'lg') +
+          '<div class="grow"><h4>' + esc(p.title || mf.name + '王') + ' ' + esc(p.name) + '</h4>' +
+          '<div class="tiny muted">都 ' + esc(siteName(mf.capital)) + ' · 封地 ' + Object.values(st.sites).filter(s => s.owner === mf.id).length + ' 处 · 兵势 ' + Math.round(DT.sim.powerFaction(mf.id)) + '</div>' +
+          '<div class="grid g3" style="margin-top:8px">' +
+          '<div><div class="tiny muted">藩库</div><b class="c-gold">' + U.money(mf.treasury) + '</b></div>' +
+          '<div><div class="tiny muted">对朝廷忠诚</div><b class="' + (mf.loyalty < 35 ? 'c-red' : '') + '">' + Math.round(mf.loyalty) + '</b></div>' +
+          '<div><div class="tiny muted">藩镇野心</div><b>' + Math.round(mf.ambition) + '</b></div>' +
+          '<div><div class="tiny muted">世子</div><b>' + (mf.heirId && st.chars[mf.heirId] ? esc(st.chars[mf.heirId].name) : '未立') + '</b></div>' +
+          '<div><div class="tiny muted">相国</div><b>' + (mf.offices && mf.offices.prime && st.chars[mf.offices.prime] ? esc(st.chars[mf.offices.prime].name) : '—') + '</b></div>' +
+          '<div><div class="tiny muted">虎贲将军</div><b>' + (mf.offices && mf.offices.marshal && st.chars[mf.offices.marshal] ? esc(st.chars[mf.offices.marshal].name) : '—') + '</b></div>' +
+          '</div><div class="tiny muted" style="margin:6px 0 2px">忠诚</div>' + U.bar(mf.loyalty, 100, mf.loyalty < 35 ? 'red' : 'jade') +
+          '<div class="row" style="margin-top:8px"><button class="btn sm primary" data-act="openPanel" data-panel="diplo">以藩国之名外交</button><button class="btn sm" data-act="openPanel" data-panel="court" data-tab="office">朝中百官</button><button class="btn sm gold" data-act="openPanel" data-panel="army">整军经武</button></div></div></div></div>');
+      }
+
       // 朝臣局势
       const factions = Object.values(st.factions).filter(f => f.id !== 'zei' && f.id !== 'player' && !f.isPlayer);
       html.push(UI.sec('天下势力'));
       html.push('<div class="card">' + factions.map(f => {
-        const d = DT.sim.dip(p.role === 'emperor' ? p.faction : 'dayan', f.id);
+        const d = DT.sim.dip(p.role === 'emperor' || p.role === 'prince' ? p.faction : 'dayan', f.id);
         const r = f.rulerId ? st.chars[f.rulerId] : null;
         return '<div class="li"><span class="fdot" style="background:' + f.color + '"></span><div class="grow"><div><b>' + esc(f.name) + '</b> ' + (f.type === 'central' ? '<span class="tag red">中原正统</span>' : f.type === 'vassal' ? '<span class="tag blue">藩属</span>' : f.type === 'foreign' ? '<span class="tag dark">外邦</span>' : '<span class="tag">' + (f.type === 'kingdom' ? '割据' : '势力') + '</span>') + ' <span class="tiny muted">' + (r ? esc(r.name) : '') + '</span></div>' +
           '<div class="tiny muted">都 ' + esc(siteName(f.capital)) + ' · 兵势 ' + Math.round(DT.sim.powerFaction(f.id)) + (f.type === 'vassal' ? ' · 忠诚 ' + Math.round(f.loyalty) + ' · 野心 ' + Math.round(f.ambition) : '') + '</div></div>' +
@@ -447,7 +465,7 @@
   // =========================================================
   function pSystem(tab) {
     const p = P(), st = S(); tab = tab || 'save';
-    const html = [UI.tabs('system', tab, [['save', '存档'], ['guide', '指南']])];
+    const html = [UI.tabs('system', tab, [['save', '存档'], ['cheat', '作弊'], ['guide', '指南']])];
     if (tab === 'save') {
       html.push(UI.sec('本地存档', '自动存档 + 三个手动存档位'));
       const slots = DT.Save.slots();
@@ -460,6 +478,37 @@
         (heirs.length ? '<div class="row" style="margin-top:6px">' + heirs.map(c => '<button class="btn xs" data-act="succeedModal" data-cid="' + c.id + '">传位于 ' + esc(c.name) + '（' + c.age + '岁）</button>').join('') + '</div>' : '<div class="tiny muted" style="margin-top:6px">你尚无子嗣。娶妻纳妾后会有子嗣诞生。</div>') + '</div>');
       html.push(UI.sec('重整河山'));
       html.push('<div class="card"><div class="row"><button class="btn sm ghost" data-act="backToStart">返回开局界面</button><button class="btn sm primary" data-act="newGameConfirm">重开新局</button></div></div>');
+    }
+    if (tab === 'cheat') {
+      const on = !!(st.flags && st.flags.cheat);
+      html.push(UI.sec('作弊模式', '自由修改数值 · 仅供娱乐'));
+      html.push('<div class="card ' + (on ? 'warm' : '') + '"><div class="row between"><div class="grow"><b>作弊模式：' + (on ? '<span class="c-red">已开启</span>' : '未开启') + '</b>' +
+        '<div class="tiny muted" style="margin-top:4px">开启后可自定义银两、粮草、声望、属性、技能、兵种数量等。修改直接写入当前世界，可随时关闭，不影响正常游玩与存档。</div></div>' +
+        '<button class="btn sm ' + (on ? 'ghost' : 'primary') + '" data-act="cheatToggle" data-on="' + (on ? '0' : '1') + '">' + (on ? '关闭作弊' : '开启作弊') + '</button></div></div>');
+      if (on) {
+        const numF = (label, id, v) => '<div class="ch-f"><label>' + label + '</label><input id="' + id + '" class="m-input" type="number" inputmode="numeric" value="' + v + '"></div>';
+        html.push(UI.sec('钱粮与身份数值', '修改后点底部「应用修改」'));
+        html.push('<div class="card"><div class="ch-grid">' +
+          numF('银两', 'ch-money', Math.round(p.money || 0)) + numF('粮草（石）', 'ch-food', Math.floor(p.food || 0)) + numF('声望', 'ch-renown', Math.round(p.renown || 0)) +
+          numF('威望', 'ch-prestige', Math.round(p.prestige || 0)) + numF('等级', 'ch-level', p.level || 1) + numF('士气', 'ch-morale', Math.round(p.morale || 0)) +
+          numF('生命', 'ch-hp', Math.round(p.hp || 100)) + numF('功勋', 'ch-merit', Math.round(p.merit || 0)) + numF('道义', 'ch-honor', Math.round(p.honor || 0)) +
+          '</div></div>');
+        html.push(UI.sec('六维属性', '1 – 200'));
+        html.push('<div class="card"><div class="ch-grid">' + Object.keys(attrName).map(k => numF(attrName[k], 'ch-attr-' + k, p.attrs[k])).join('') + '</div></div>');
+        html.push(UI.sec('六艺技能', '1 – 200'));
+        html.push('<div class="card"><div class="ch-grid">' + Object.keys(skillName).map(k => numF(skillName[k], 'ch-skill-' + k, p.skills[k])).join('') + '</div></div>');
+        html.push(UI.sec('兵种数量', '0 – 99999 · 超出部曲上限会拖慢行军'));
+        html.push('<div class="card"><div class="ch-grid">' + Object.keys(D.TROOPS).map(k => numF(D.TROOPS[k].name, 'ch-troop-' + k, (p.troops && p.troops[k]) || 0)).join('') + '</div>' +
+          '<div class="tiny muted" style="margin-top:6px">当前部曲上限：<b>' + DT.sim.partyCap() + '</b> 人</div></div>');
+        html.push('<div class="card"><div class="row"><button class="btn sm primary" data-act="cheatApply">应用修改</button>' +
+          '<button class="btn xs" data-act="cheatQuick" data-k="money">银两 +1000</button>' +
+          '<button class="btn xs" data-act="cheatQuick" data-k="food">粮草 +100</button>' +
+          '<button class="btn xs" data-act="cheatQuick" data-k="renown">声望 +100</button>' +
+          '<button class="btn xs" data-act="cheatQuick" data-k="allmax">属性技能全满</button>' +
+          '<button class="btn xs" data-act="cheatQuick" data-k="army">各兵种 +100</button></div></div>');
+      } else {
+        html.push('<div class="card muted tiny">作弊模式关闭中。开启后可在本页修改钱粮声望、属性技能与兵种数量；亦可点击上方「开启作弊」随时启用或停用。</div>');
+      }
     }
     if (tab === 'guide') {
       html.push(UI.sec('操作指引'));
@@ -474,6 +523,8 @@
         '<div class="li"><span class="tag gold">家族</span><div class="grow">娶正妻、纳侧室、诞育子嗣、联姻世家；子嗣承家业。</div></div>' +
         '<div class="li"><span class="tag gold">外交</span><div class="grow">遣使、馈赠、结盟、联姻、朝贡、互市、宣战、议和、附庸、割地、赔款等。</div></div>' +
         '<div class="li"><span class="tag gold">俘虏</span><div class="grow">战胜可俘获敌将：释放、索赎金、收为己用、迫其成为附庸、扣押人质、政治联姻、索贡、索割城池、处决。不同处置影响声望、道义与列国关系。</div></div>' +
+        '<div class="li"><span class="tag gold">开局</span><div class="grow">开局除四种布衣出身外，还可选择「角色开局」：直接以<b>大晏皇帝</b>、八国藩王、朝堂重臣、沙场名将或外邦君主的身份入世，其家族、官爵、部曲与恩怨一并继承。</div></div>' +
+        '<div class="li"><span class="tag gold">作弊</span><div class="grow">「存档与设置 → 作弊」可开启作弊模式，自定义银两、粮草、声望、等级、士气、六维属性、六艺技能与各兵种数量（还可一键增补）。</div></div>' +
         '</div>');
       html.push(UI.sec('致谢'));
       html.push('<div class="card tiny muted">本作机制蓝本参考开源游戏 WebBand（AGPL-3.0）之骑砍式玩法结构，世界设定、系统、数值与美术均为原创重写。所有界面与地图地名皆为简体中文。</div>');

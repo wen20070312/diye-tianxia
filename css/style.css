@@ -411,3 +411,29 @@ textarea.m-input{line-height:1.5;resize:vertical}
 }
 .tbl-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
 #panel-body .tbl .btn.xs{padding:1px 5px;min-height:26px}
+
+/* ---------- 开局：模式切换 / 角色开局 ---------- */
+.st-mode{display:flex;gap:8px;margin-bottom:12px}
+.st-mode-b{flex:1;padding:9px 10px;border-radius:8px;border:1px solid rgba(200,165,100,.34);background:rgba(20,14,9,.5);color:#cdb98f;font-family:var(--kai);font-size:14px;letter-spacing:1px;cursor:pointer;transition:.15s;text-align:center}
+.st-mode-b:hover{border-color:rgba(220,180,110,.7);color:#f3e3bf}
+.st-mode-b.on{background:linear-gradient(180deg,rgba(180,50,42,.9),rgba(120,30,24,.9));border-color:#e0bd78;color:#fdf0d2;box-shadow:0 4px 14px rgba(0,0,0,.35)}
+.st-group-h{margin:10px 0 6px;font-family:var(--kai);font-size:15px;color:#e2bf78;letter-spacing:2px;display:flex;align-items:baseline;gap:8px}
+.st-group-h:first-child{margin-top:0}
+.st-group-h span{font-family:var(--song);font-size:11px;color:#9c8a68;letter-spacing:0}
+.st-opt.role{min-height:90px;padding:10px 11px 9px}
+.st-opt.role b .who{font-family:var(--song);font-size:12px;font-weight:400;color:#d9b978;margin-left:4px}
+.st-opt.role span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+@media(min-width:821px){.st-roles{max-height:57vh;overflow-y:auto;padding-right:4px;scrollbar-width:thin}}
+@media(max-width:520px){
+  .st-mode{flex-direction:column;gap:6px}
+  .st-opt.role{min-height:84px}
+}
+
+/* ---------- 作弊面板表单 ---------- */
+.ch-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 10px}
+.ch-f{display:flex;flex-direction:column;gap:2px;min-width:0}
+.ch-f label{font-size:12px;color:#6a5a48;font-weight:600}
+.ch-f .m-input{padding:6px 8px;font-size:14px;text-align:right;font-variant-numeric:tabular-nums}
+@media(max-width:520px){
+  .ch-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}

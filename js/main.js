@@ -100,13 +100,13 @@
     window.addEventListener('beforeunload', () => { if (main.started && DT.S && !DT.Battle.active) Save.save('auto', true); });
   };
 
-  main.startGame = function (originId, playerName) {
+  main.startGame = function (originId, playerName, roleId) {
     try {
       UI.showLoading('正在展开山河图卷……');
       setTimeout(() => {
         try {
           const seed = ((Date.now() & 0x7fffffff) ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0;
-          DT.world.create(seed, originId || 'scholar', playerName || '无名氏');
+          DT.world.create(seed, originId || 'scholar', playerName || '', roleId || null);
           const st = DT.S;
           st.ui = { cam: { x: 800, y: 500, zoom: 1 }, selSite: null };
           st.phase = null; st.paused = false; st.speed = 1;
@@ -120,6 +120,7 @@
           const p = P();
           DT.Map.centerOn(p.x, p.y, Math.max(0.95, Math.min(1.35, DT.Map.cw < 760 ? 0.95 : 1.1)));
           UI.updateTop(true);
+          const rs = roleId ? ((DT.DATA.ROLE_STARTS || []).find(r => r.id === roleId) || (DT.S.flags && DT.S.flags.roleStart ? DT.DATA.ROLE_STARTS.find(r => r.id === DT.S.flags.roleStart) : null)) : null;
           const s = st.sites[p.at] || st.sites.luoyang;
           const tips = {
             scholar: '你自洛阳起家，寒窗十载，腹有诗书。三年一试的科举，便是登天之梯。',
@@ -127,7 +128,14 @@
             noble: '你自长安世家旧宅起家，祖上荣光犹在。世家大族盘根错节，人脉即是本钱。',
             merchant: '你自吴郡起家，囊中颇丰，识得行情。江南富庶，正是经商积资的好去处。',
           };
-          setTimeout(() => UI.toast(tips[originId] || '乱世将启，前路自择。', 'gold'), 400);
+          const rtips = {
+            emperor: '你已御极承平，君临天下。朝堂圣旨、奏折任免、藩国生死，皆在你一念之间。',
+            prince: '你以藩王之身镇守一方，有封地、兵甲与百官；是拱卫王室，还是问鼎中原？',
+            office: '你身居朝堂要职，位列公卿。辅佐天子、周旋党争，权柄与杀机同在。',
+            general: '你掌天下兵马，帐下皆是百战之卒。沙场建功，抑或拥兵自立，全凭心意。',
+            ruler: '你为一邦之主，与中原朝贡互市、时战时和。铁骑所指，便是疆土。',
+          };
+          setTimeout(() => UI.toast(rs ? (rs.name + ' ' + rs.who + '：' + (rtips[rs.kind] || '乱世将启，前路自择。')) : (tips[originId] || '乱世将启，前路自择。'), 'gold'), 400);
           setTimeout(() => { if (main.started) UI.hideLoading(); }, 150);
           setTimeout(() => { if (main.started && !UI.modalOpen() && !UI.panel) { UI.setHint('点击城池可入城，点击大地图可行军'); } }, 2500);
         } catch (err) {

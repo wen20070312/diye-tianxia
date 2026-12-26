@@ -157,6 +157,7 @@
         if (fn && !['在野'].includes(fn)) parts.push(fn);
       }
       if (!parts.length) parts.push(S.flags && S.flags.dynasty ? '大晏 · 布衣' : '在野 · 布衣');
+      if (S.flags && S.flags.cheat) parts.push('作弊');
       tEl.textContent = parts.join(' · ');
     }
     const money = Math.round(p.money || 0);
@@ -270,50 +271,94 @@
   UI.seal = function (text, cls) { return '<span class="seal-mini ' + (cls || '') + '">' + esc(text) + '</span>'; };
 
   // ---------------- 开局界面 ----------------
+  UI.startMode = 'origin'; // 'origin' 布衣出身 | 'role' 角色开局
+  UI.selRole = 'emperor';
   UI.renderStart = function () {
     const inner = $('#start-inner'); if (!inner) return;
     const origins = Object.values(D.ORIGINS);
+    const roles = D.ROLE_STARTS || [];
+    const mode = UI.startMode === 'role' && roles.length ? 'role' : 'origin';
     const hasSave = DT.Save && DT.Save.hasAny && DT.Save.hasAny();
-    const cards = origins.map(o => {
-      const at = Object.values(o.attrs).reduce((a, b) => a + b, 0);
-      const site = D.SITES[o.site];
-      return '<button class="st-opt ' + (UI.selOrigin === o.id ? 'on' : '') + '" data-act="pickOrigin" data-id="' + o.id + '">' +
-        '<i>' + o.tag + '</i><b>' + esc(o.name) + '</b>' +
-        '<span>' + esc(o.desc) + '</span>' +
-        '<span class="st-opt-meta">起于 ' + esc(site ? site.name : '') + ' · 银 ' + o.money + ' 两 · 兵 ' + (U.sum(o.troops) || 0) + ' 人</span></button>';
-    }).join('');
-    const o = D.ORIGINS[UI.selOrigin] || origins[0];
-    const site = D.SITES[o.site];
     const atName = { wu: '武力', zhi: '智略', zheng: '治政', mei: '魅力', ti: '体魄', tong: '统率' };
     const skName = { wen: '文才', wu: '武艺', tong: '统兵', zheng: '理政', shang: '商事', wai: '外交' };
-    const attrRows = Object.keys(atName).map(k => '<div class="st-stat"><span>' + atName[k] + '</span><b>' + o.attrs[k] + '</b></div>').join('');
-    const skillRows = Object.keys(skName).map(k => '<div class="st-stat"><span>' + skName[k] + '</span><b>' + o.skills[k] + '</b></div>').join('');
+    const selRole = roles.find(r => r.id === UI.selRole) || roles[0] || null;
+    const modeBtns = '<div class="st-mode">' +
+      '<button class="st-mode-b ' + (mode === 'origin' ? 'on' : '') + '" data-act="pickMode" data-mode="origin">布衣出身 · 自草莽而起</button>' +
+      '<button class="st-mode-b ' + (mode === 'role' ? 'on' : '') + '" data-act="pickMode" data-mode="role">角色开局 · 帝王将相</button>' +
+      '</div>';
+
+    let left = '', right = '', placeholder = '输入你的姓名（1–4 字）', startLabel = '入 世';
+    if (mode === 'origin') {
+      const cards = origins.map(o => {
+        const site = D.SITES[o.site];
+        return '<button class="st-opt ' + (UI.selOrigin === o.id ? 'on' : '') + '" data-act="pickOrigin" data-id="' + o.id + '">' +
+          '<i>' + o.tag + '</i><b>' + esc(o.name) + '</b>' +
+          '<span>' + esc(o.desc) + '</span>' +
+          '<span class="st-opt-meta">起于 ' + esc(site ? site.name : '') + ' · 银 ' + o.money + ' 两 · 兵 ' + (U.sum(o.troops) || 0) + ' 人</span></button>';
+      }).join('');
+      const o = D.ORIGINS[UI.selOrigin] || origins[0];
+      const site = D.SITES[o.site];
+      const attrRows = Object.keys(atName).map(k => '<div class="st-stat"><span>' + atName[k] + '</span><b>' + o.attrs[k] + '</b></div>').join('');
+      const skillRows = Object.keys(skName).map(k => '<div class="st-stat"><span>' + skName[k] + '</span><b>' + o.skills[k] + '</b></div>').join('');
+      left = '<div class="st-box"><h3><i>一</i>择出身 &amp; 立名</h3>' + modeBtns +
+        '<div class="st-grid">' + cards + '</div>' +
+        '<div class="st-row" style="margin-top:12px"><label>姓 名</label>' +
+          '<input id="st-name" class="st-input" maxlength="4" autocomplete="off" placeholder="' + placeholder + '" value=""></div>' +
+        '<div class="st-row"><label>姓</label><input id="st-surname" class="st-input" maxlength="1" autocomplete="off" placeholder="单姓，如 李" value=""></div>' +
+        '<div class="tiny" style="color:#a99672;line-height:1.7">可只填姓名（如「李承志」）。不填姓氏则沿用姓名首字为姓。想直接当皇帝、藩王或名将？切到上方「角色开局」。</div></div>';
+      right = '<div class="st-box"><h3><i>二</i>初始之资</h3>' +
+        '<div class="small" style="color:#f1dfb8;font-family:var(--kai);font-size:15px;margin-bottom:4px">' + esc(o.name) + ' · 起于 ' + esc(site ? site.name : '') + '</div>' +
+        '<div class="grid g2"><div>' + attrRows + '</div><div>' + skillRows + '</div></div>' +
+        '<button class="st-go" data-act="startGame">' + startLabel + '</button>' +
+        (hasSave ? '<button class="btn wide ghost" style="margin-top:8px;background:rgba(250,238,212,.12);color:#f1dfb8;border-color:rgba(200,165,100,.45)" data-act="openLoadFromStart">读取存档</button>' : '') +
+        '<button class="btn wide ghost" style="margin-top:8px;background:rgba(250,238,212,.12);color:#f1dfb8;border-color:rgba(200,165,100,.45)" data-act="importPrompt">导入存档</button>' +
+        '<div class="st-foot">支持键鼠与触屏 · 可离线游玩 · 存档保存在本机浏览器</div></div>';
+    } else {
+      const groups = D.ROLE_GROUPS || [];
+      const cards = groups.map(g => {
+        const list = roles.filter(r => r.group === g);
+        if (!list.length) return '';
+        return '<div class="st-group-h">' + esc(g) + ' <span>' + list.length + ' 位</span></div><div class="st-grid">' + list.map(r => {
+          const site = D.SITES[r.site];
+          return '<button class="st-opt role ' + (selRole && selRole.id === r.id ? 'on' : '') + '" data-act="pickRole" data-id="' + r.id + '">' +
+            '<i>' + r.tag + '</i><b>' + esc(r.name) + ' <span class="who">' + esc(r.who) + '</span></b>' +
+            '<span>' + esc(r.desc) + '</span>' +
+            '<span class="st-opt-meta">起于 ' + esc(site ? site.name : '') + ' · 银 ' + r.money + ' 两 · 兵 ' + (U.sum(r.troops) || 0) + ' 人</span></button>';
+        }).join('') + '</div>';
+      }).join('');
+      const r = selRole;
+      placeholder = r ? '留空沿用本名 · ' + r.who : '输入你的姓名（1–4 字）';
+      const troopText = r ? Object.keys(r.troops || {}).filter(k => r.troops[k] > 0).map(k => (D.TROOPS[k] ? D.TROOPS[k].name : k) + '×' + r.troops[k]).join('、') : '';
+      const rs = r ? D.SITES[r.site] : null;
+      left = '<div class="st-box"><h3><i>一</i>择角色 &amp; 立名</h3>' + modeBtns +
+        '<div class="st-roles">' + cards + '</div>' +
+        '<div class="st-row" style="margin-top:12px"><label>姓 名</label>' +
+          '<input id="st-name" class="st-input" maxlength="4" autocomplete="off" placeholder="' + esc(placeholder) + '" value=""></div>' +
+        '<div class="st-row"><label>姓</label><input id="st-surname" class="st-input" maxlength="1" autocomplete="off" placeholder="可留空" value=""></div>' +
+        '<div class="tiny" style="color:#a99672;line-height:1.7">角色开局将直接以该人物身份入世：其家族、官爵、部曲与恩怨一并由你继承。姓名可留空沿用本名，也可改名。</div></div>';
+      right = '<div class="st-box"><h3><i>二</i>角色之资</h3>' + (r ?
+        '<div class="small" style="color:#f1dfb8;font-family:var(--kai);font-size:17px;margin-bottom:2px">' + esc(r.name) + ' · ' + esc(r.who) + '</div>' +
+        '<div class="tiny muted" style="margin-bottom:6px;color:#a99672">' + esc(r.group) + ' · 起于 ' + esc(rs ? rs.name : '') + '</div>' +
+        '<div class="st-stat"><span>起始银两</span><b>' + r.money + ' 两</b></div>' +
+        '<div class="st-stat"><span>起始粮草</span><b>' + r.food + ' 石</b></div>' +
+        '<div class="st-stat"><span>部曲上限加成</span><b>+' + r.cap + '</b></div>' +
+        '<div class="st-stat"><span>初始部曲</span><b>' + (U.sum(r.troops) || 0) + ' 人</b></div>' +
+        '<div class="tiny" style="margin-top:6px;color:#cdb98f;line-height:1.7">' + esc(troopText) + '</div>' +
+        '<div class="tiny" style="margin-top:6px;color:#a99672;line-height:1.7">属性、才能与家族成员依该人物而定；官职、爵位、封地与关系网即时生效。</div>'
+        : '') +
+        '<button class="st-go" data-act="startGame">' + startLabel + '</button>' +
+        (hasSave ? '<button class="btn wide ghost" style="margin-top:8px;background:rgba(250,238,212,.12);color:#f1dfb8;border-color:rgba(200,165,100,.45)" data-act="openLoadFromStart">读取存档</button>' : '') +
+        '<div class="st-foot">支持键鼠与触屏 · 可离线游玩 · 存档保存在本机浏览器</div></div>';
+    }
+
     inner.innerHTML =
       '<div class="st-hero">' +
         '<div class="st-kicker">大晏 · 承平三年 · 天下将乱</div>' +
         '<h1 class="st-title">帝业<em>·</em>天下</h1>' +
         '<div class="st-seal">历史战争沙盒</div>' +
       '</div>' +
-      '<p class="st-lead">大晏立国百年，承平日久，<b>藩镇拥兵自重</b>，朝堂党争不息，北狄叩边、群盗蜂起。<br>你自一介布衣起于草莽，或<b>科举入仕</b>、或<b>沙场积功</b>、或<b>结交世家</b>，终要在这乱世之中，立下自己的<b>帝业</b>。</p>' +
-      '<div class="st-body">' +
-        '<div class="st-box">' +
-          '<h3><i>一</i>择出身 &amp; 立名</h3>' +
-          '<div class="st-grid">' + cards + '</div>' +
-          '<div class="st-row" style="margin-top:12px"><label>姓 名</label>' +
-            '<input id="st-name" class="st-input" maxlength="4" autocomplete="off" placeholder="输入你的姓名（1–4 字）" value=""></div>' +
-          '<div class="st-row"><label>姓</label><input id="st-surname" class="st-input" maxlength="1" autocomplete="off" placeholder="单姓，如 李" value=""></div>' +
-          '<div class="tiny" style="color:#a99672;line-height:1.7">可只填姓名（如「李承志」）。不填姓氏则沿用姓名首字为姓。地图、官职、圣旨、家族、外交等均为纯中文古风界面。</div>' +
-        '</div>' +
-        '<div class="st-box">' +
-          '<h3><i>二</i>初始之资</h3>' +
-          '<div class="small" style="color:#f1dfb8;font-family:var(--kai);font-size:15px;margin-bottom:4px">' + esc(o.name) + ' · 起于 ' + esc(site ? site.name : '') + '</div>' +
-          '<div class="grid g2"><div>' + attrRows + '</div><div>' + skillRows + '</div></div>' +
-          '<button class="st-go" data-act="startGame">入 世</button>' +
-          (hasSave ? '<button class="btn wide ghost" style="margin-top:8px;background:rgba(250,238,212,.12);color:#f1dfb8;border-color:rgba(200,165,100,.45)" data-act="openLoadFromStart">读取存档</button>' : '') +
-          '<button class="btn wide ghost" style="margin-top:8px;background:rgba(250,238,212,.12);color:#f1dfb8;border-color:rgba(200,165,100,.45)" data-act="importPrompt">导入存档</button>' +
-          '<div class="st-foot">支持键鼠与触屏 · 可离线游玩 · 存档保存在本机浏览器</div>' +
-        '</div>' +
-      '</div>' +
+      '<p class="st-lead">大晏立国百年，承平日久，<b>藩镇拥兵自重</b>，朝堂党争不息，北狄叩边、群盗蜂起。<br>你自一介布衣起于草莽，或<b>科举入仕</b>、或<b>沙场积功</b>、或<b>结交世家</b>，终要在这乱世之中，立下自己的<b>帝业</b>；亦可<b>角色开局</b>，以帝王将相之身入局。</p>' +
+      '<div class="st-body">' + left + right + '</div>' +
       '<div class="st-foot" style="margin-top:18px">《帝业：天下》 · 机制蓝本致敬开源项目 WebBand（AGPL-3.0） · 本作全部代码与美术为原创重写</div>';
   };
 

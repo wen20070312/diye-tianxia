@@ -115,10 +115,11 @@
   }
 
   // ---------- 主入口 ----------
-  function create(seed, originId, playerName) {
+  function create(seed, originId, playerName, roleStart) {
     seed = seed || (Date.now() % 1000000);
     const rng = DT.rng(seed);
     const origin = D.ORIGINS[originId] || D.ORIGINS.scholar;
+    const rawName = String(playerName || '').trim().slice(0, 8);
     const dayAbs = DT.YEAR0;
     const S = (DT.S = {
       v: 1, seed, dayAbs, hour: 8, dayF: dayAbs, paused: false, speed: 1, startDay: dayAbs,
@@ -304,7 +305,7 @@
     const princeMap = {};
     PRINCES.forEach(([key, name, age, lvl, pers, traits, seat]) => {
       const f = S.factions[key];
-      const famId = 'fam_' + key;
+      const famId = key === 'yan' ? 'fam_yn' : 'fam_' + key; // 避免与皇室 fam_yan 冲突
       addFamily(S, famId, name[0] + '氏·' + f.name + '王族', name[0], seat, key, 82);
       const king = addPerson(S, rng, { name, familyId: famId, gender: 'male', age, lvl, style: '藩镇', faction: key, role: 'prince', title: f.name.replace('国', '') + '王', rank: 8, seat, pers, traits, wealth: rng.int(3000, 8000), prestige: 70, renown: 60 });
       S.families[famId].headId = king.id;
@@ -385,7 +386,7 @@
     });
 
     // ===== 玩家 =====
-    const pname = (playerName || '无名氏').trim().slice(0, 8) || '无名氏';
+    const pname = rawName || '无名氏';
     const psur = pname[0], pgiven = pname.slice(1) || '郎';
     addFamily(S, 'fam_player', pname + '家', psur, S.sites[origin.site].prov, null, 20);
     const P = addPerson(S, rng, {
@@ -421,9 +422,176 @@
     if (S.exam.next <= dayAbs) S.exam.next += 360;
     S.flags = { taxLevel: 1, dynasty: '大晏', era: '承平', playerReign: false, playerEmperorPath: '', rumors: [] };
 
+    // ===== 角色开局：皇帝 / 藩王 / 重臣 / 名将 / 外邦君主 =====
+    if (roleStart) {
+      const rs = typeof roleStart === 'string' ? (D.ROLE_STARTS || []).find(r => r.id === roleStart) : roleStart;
+      if (rs) applyRoleStart(S, P, rs, rawName);
+    }
+
     // 初始化势力官员索引
     return S;
   }
 
-  DT.world = { create, addPerson, addFamily, appoint, spawnOfficial, targetStock };
+  // ---------- 角色开局 ----------
+  function roleTarget(S, rs) {
+    if (!rs) return null;
+    if (rs.kind === 'emperor') return S.chars[S.factions.dayan.rulerId] || null;
+    if (rs.kind === 'prince' || rs.kind === 'ruler') {
+      const f = S.factions[rs.key];
+      return f && f.rulerId ? S.chars[f.rulerId] : null;
+    }
+    if (rs.kind === 'office' || rs.kind === 'general') {
+      const ap = S.appointments.find(a => a.office === rs.key && (a.faction === 'dayan' || !a.faction));
+      return ap ? S.chars[ap.charId] : null;
+    }
+    return null;
+  }
+
+  function pickPartyLeader(S, T, exclude) {
+    const cands = Object.values(S.chars).filter(c => c.alive && c.faction === T.faction && !exclude.includes(c.id) && ['official', 'general', 'prince', 'ruler'].includes(c.role));
+    if (!cands.length) return null;
+    const score = c => {
+      const ap = S.appointments.find(a => a.charId === c.id);
+      const o = ap ? D.OFFICES[ap.office] : null;
+      return (o && o.type === 'military' ? 100 : 0) + (c.role === 'general' ? 60 : 0) + (c.attrs.tong || 0) + (c.role === 'prince' ? -80 : 0);
+    };
+    cands.sort((a, b) => score(b) - score(a));
+    return cands[0];
+  }
+
+  // 将目标人物“换成”玩家（id 固定为 player，所有引用一并迁移；原人物退场）
+  function takeover(S, P, T) {
+    const oldId = T.id;
+    if (!T || oldId === 'player') return null;
+    const ledParties = S.parties.filter(q => q.leaderId === oldId && !q.dead);
+    // 官职 / 封地 / 势力
+    for (const a of S.appointments) if (a.charId === oldId) a.charId = 'player';
+    for (const s of Object.values(S.sites)) if (s.lordId === oldId) s.lordId = 'player';
+    for (const f of Object.values(S.factions)) {
+      if (f.rulerId === oldId) f.rulerId = 'player';
+      if (f.heirId === oldId) f.heirId = 'player';
+      if (f.regentId === oldId) f.regentId = 'player';
+      if (f.offices) for (const k in f.offices) if (f.offices[k] === oldId) f.offices[k] = 'player';
+    }
+    // 人物亲缘
+    for (const c of Object.values(S.chars)) {
+      if (c.id === oldId) continue;
+      if (c.fatherId === oldId) c.fatherId = 'player';
+      if (c.motherId === oldId) c.motherId = 'player';
+      if (c.husbandId === oldId) c.husbandId = 'player';
+      if (c.wives && c.wives.length) c.wives = c.wives.map(x => x === oldId ? 'player' : x);
+      if (c.concubines && c.concubines.length) c.concubines = c.concubines.map(x => x === oldId ? 'player' : x);
+      if (c.children && c.children.length) c.children = c.children.map(x => x === oldId ? 'player' : x);
+      if (c.hostage && c.hostage.by === oldId) c.hostage.by = 'player';
+    }
+    // 家族
+    const fam = T.familyId ? S.families[T.familyId] : null;
+    if (fam) {
+      fam.members = fam.members.filter(x => x !== oldId);
+      if (!fam.members.includes('player')) fam.members.push('player');
+      if (fam.headId === oldId) fam.headId = 'player';
+      const pf = S.families.fam_player;
+      if (pf && pf !== fam) { pf.members = pf.members.filter(x => x !== 'player'); if (pf.headId === 'player') pf.headId = null; }
+    }
+    // 原人物退场
+    T.alive = false; T.deathDay = S.dayAbs; T.role = 'late'; T.husbandId = null; T.post = '';
+    return ledParties;
+  }
+
+  function applyRoleStart(S, P, rs, rawName) {
+    const T = roleTarget(S, rs);
+    if (!T || T.id === 'player') return false;
+    const Tsnap = {
+      role: T.role, faction: T.faction, title: T.title || '', rank: T.rank || 0, post: T.post || '',
+      courtesy: T.courtesy, age: T.age, birth: T.birth, attrs: T.attrs, skills: T.skills, pers: T.pers, traits: T.traits,
+      style: T.style, wealth: T.wealth, merit: T.merit || 0, prestige: T.prestige || 0, renown: T.renown || 0, rel: T.rel || 0,
+      seat: T.seat, exam: T.exam, familyId: T.familyId, fatherId: T.fatherId, motherId: T.motherId,
+      corruption: T.corruption || 0, history: T.history || [], portraitSeed: T.portraitSeed,
+      wives: T.wives || [], concubines: T.concubines || [], children: T.children || [],
+    };
+    const cp = v => v == null ? v : JSON.parse(JSON.stringify(v));
+    const ledParties = takeover(S, P, T) || [];
+
+    // 继承身份与属性
+    P.role = Tsnap.role; P.faction = Tsnap.faction; P.title = Tsnap.title; P.rank = Tsnap.rank; P.post = Tsnap.post;
+    P.courtesy = Tsnap.courtesy; P.age = Tsnap.age; P.birth = Tsnap.birth;
+    P.attrs = cp(Tsnap.attrs); P.skills = cp(Tsnap.skills); P.pers = cp(Tsnap.pers); P.traits = cp(Tsnap.traits || []);
+    P.style = Tsnap.style; P.wealth = Tsnap.wealth; P.merit = Tsnap.merit; P.prestige = Tsnap.prestige; P.renown = Tsnap.renown; P.rel = Tsnap.rel;
+    P.seat = Tsnap.seat; P.exam = cp(Tsnap.exam || { rank: '', year: 0, score: 0 });
+    P.familyId = Tsnap.familyId || 'fam_player'; P.fatherId = Tsnap.fatherId || null; P.motherId = Tsnap.motherId || null;
+    P.corruption = Tsnap.corruption; P.history = cp(Tsnap.history); P.portraitSeed = Tsnap.portraitSeed || P.portraitSeed;
+    P.wives = cp(Tsnap.wives); P.concubines = cp(Tsnap.concubines); P.children = cp(Tsnap.children);
+    P.husbandId = null; P.isConcubine = false;
+    if (rs.kind === 'general' || rs.kind === 'office') P.role = rs.kind === 'general' ? 'general' : 'official';
+
+    // 姓名：未填姓名则沿用本名；填了则改名（皇室家族亦随之改姓）
+    if (!rawName) {
+      P.name = T.name; P.surname = T.surname; P.given = T.given;
+    } else {
+      P.name = rawName; P.surname = rawName.slice(0, 1); P.given = rawName.slice(1) || '郎';
+    }
+    const fam = S.families[P.familyId];
+    if (fam && rawName && fam.id === 'fam_yan' && rs.kind === 'emperor') {
+      fam.surname = P.surname; fam.name = P.surname + '氏·大晏皇室';
+    }
+
+    // 势力相关：皇帝登基标记 / 藩王称号
+    if (rs.kind === 'emperor') {
+      P.title = '皇帝'; P.rank = 9; P.post = ''; P.role = 'emperor';
+      S.flags.playerReign = true; S.flags.dynasty = '大晏'; S.flags.playerEmperorPath = 'throne';
+      S.memorials = S.memorials || []; S.inbox = S.inbox || [];
+      DT.chronicle('【登基】' + P.name + ' 御极承平，君临天下', 'court');
+    } else if (rs.kind === 'prince') {
+      const f = S.factions[P.faction];
+      P.title = f.name.replace('国', '') + '王'; P.rank = 8; P.role = 'prince';
+      S.flags.dynasty = '大晏';
+      DT.chronicle('【藩镇】' + P.name + ' 就藩 ' + (f.name), 'court');
+    } else if (rs.kind === 'ruler') {
+      P.title = Tsnap.title || '国君'; P.rank = 8; P.role = 'ruler';
+    }
+
+    // 部曲：藩王收编原亲卫；其余将领/官员所领大军队另委他人，玩家自带亲兵
+    P.troops = {};
+    if (rs.kind === 'prince' && ledParties.length) {
+      ledParties.forEach(q => {
+        for (const k in q.troops) if (q.troops[k] > 0) P.troops[k] = (P.troops[k] || 0) + q.troops[k];
+        S.parties = S.parties.filter(x => x !== q);
+      });
+    } else {
+      P.troops = Object.assign({}, rs.troops || {});
+    }
+    // 其它由原人物统领的队伍：改由同势力其他将领统率
+    ledParties.forEach(q => {
+      if (S.parties.includes(q)) {
+        const rep = pickPartyLeader(S, T, ['player', T.id]);
+        q.leaderId = rep ? rep.id : null;
+      }
+    });
+    P.inv = Object.assign({}, P.troops);
+    P.prisoners = [];
+    P.items = ({
+      emperor: { weapon: '天子剑', armor: '玄衣纁裳', horse: '御苑白驹' },
+      prince: { weapon: '环首刀', armor: '鱼鳞甲', horse: '良驹' },
+      office: { weapon: '铁剑', armor: '朝服', horse: '车马' },
+      general: { weapon: '长槊', armor: '明光铠', horse: '战马' },
+      ruler: { weapon: '弯刀', armor: '皮甲', horse: '骏马' },
+    })[rs.kind] || { weapon: '铁剑', armor: '布衣', horse: null };
+
+    // 驻地与初始资源
+    const home = (rs.site && S.sites[rs.site]) ? rs.site : ((T.seat && S.sites[T.seat] && (S.sites[T.seat].owner === P.faction || rs.kind === 'prince' || rs.kind === 'ruler')) ? T.seat : ((S.factions[P.faction] || {}).capital || 'luoyang'));
+    const hs = S.sites[home] || S.sites.luoyang;
+    P.x = hs.x; P.y = hs.y; P.at = hs.id; P.tx = null; P.ty = null; P.moving = false; P.path = null;
+    P.money = rs.money || 1000; P.food = rs.food || 300; P.goods = {};
+    // 君主角色开局的国库/藩库底子（避免新君一登基就无钱可用）
+    const rf = S.factions[P.faction];
+    if (rf && rs.treasury != null) rf.treasury = Math.max(rf.treasury || 0, rs.treasury);
+    P.hp = 100; P.maxHp = 100; P.level = 1; P.xp = 0; P.xpNext = 120; P.attrPts = 0; P.skillPts = 0;
+    P.morale = 78; P.troopXP = {}; P.extraCap = rs.cap || 0; P.partyCap = 0;
+    P.captive = null; P.siege = null; P.deadline = null; P.honor = 0; P.visited = {}; P.deeds = [];
+    P.origin = 'role:' + rs.id; P.originName = rs.name;
+    S.flags.roleStart = rs.id;
+    return true;
+  }
+
+  DT.world = { create, addPerson, addFamily, appoint, spawnOfficial, targetStock, roleTarget, applyRoleStart };
 })(typeof window !== 'undefined' ? window : globalThis);

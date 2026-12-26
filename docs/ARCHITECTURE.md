@@ -39,6 +39,8 @@ WebBand 是一款纯浏览器、零构建的《骑马与砍杀：战团》式 2D
 | 藩王/藩国 | **新增** | 8 大藩国；进贡/抗旨/削藩/叛乱/独立/争位 |
 | 外交系统 | **新增** | 16 种外交动作；质子、联姻、互市、附庸、朝贡、共同讨伐 |
 | 战败处置 | **新增** | 俘获领主/贵族后的 10 种处置与连锁后果 |
+| 角色开局 | **新增** | 19 位可选角色（皇帝/8 藩王/朝堂重臣/沙场名将/外邦君主），接管原 NPC 身份与关系网；`D.ROLE_STARTS` |
+| 作弊模式 | **新增** | 设置面板开关；自定义钱粮声望、六维、六艺与各兵种数量，附快捷增补 |
 | 美术/UI | 全部重制 | 纯简体中文；中国古典卷轴/宣纸/朱砂/水墨风；程序化人物立绘、城阙插画、地图图标 |
 
 ## 三、大战场实现（2000 人同屏）
@@ -52,7 +54,18 @@ WebBand 是一款纯浏览器、零构建的《骑马与砍杀：战团》式 2D
   - 实测（无头 Chromium 软件渲染）：2000 人混战 `update ≈ 2ms/帧`、`draw ≈ 19–31ms/帧`，整场约 1 分钟打完，手机视口（390×844）同样可跑。
 - **大规模攻城**：城墙/城门耐久随守军规模缩放（`defN / 110`）；近战单位受城墙阻隔（不可隔墙互砍）；攻城方无同侧目标时自动沿墙根涌向城门合力撞门，破门后全军入城巷战；守军弓手分兵登城射杀城下。
 
-## 四、统一数据模型（`state`）
+## 四、角色开局与作弊模式
+
+- **数据**：`D.ROLE_STARTS`（19 项）+ `D.ROLE_GROUPS`；每项含 `id/group/kind/key/tag/name/who/desc/site/money/food/cap/treasury/troops`，藩王带 `mergeParty:true`。
+- **流程**：开局界面 `UI.startMode = 'origin' | 'role'`，选角色后 `DT.main.startGame('scholar', name, roleId)` → `world.create(seed, origin, name, roleStart)` → `applyRoleStart(S, P, rs, rawName)`。
+  - `roleTarget(S, rs)` 定位目标 NPC：皇帝取 `dayan.rulerId`，藩王/君主取对应势力 `rulerId`，重臣/名将按 `appointments.office === rs.key` 查找；
+  - `takeover(S, P, T)` 把目标的一切引用迁移到 `'player'`（任命、封地领主、势力 rulerId/heirId/offices、家族 headId/成员、他人亲属关系、人质），原人物置 `alive=false, role='late'`，返回其原统领的队伍；
+  - 玩家继承属性/技能/性情/家族/妻妾子女/官职，姓名留空沿用本名；`emperor` 设 `title='皇帝', rank=9, role='emperor', playerReign`，`prince` 设 `title='X王', role='prince'`，`ruler` 设 `title/role='ruler'`；
+  - 藩王合并亲卫队伍兵力；其余原属 NPC 队伍通过 `pickPartyLeader()` 另委同势力将领；玩家部曲上限加成 `P.extraCap = rs.cap`；驻地取 `rs.site`。
+- **联动**：`sim.partyCap` 计 `extraCap`；`playerDaily` 给君主个人俸给与国库岁入；`familyDaily/giveBirth/marry/disposePrisoner/forceWedPlayer/inheritPlayer` 均改用 `p.familyId` 而非硬编码 `fam_player`；`vassalDaily/diploDaily` 对玩家亲政之国不做 AI 叛乱/宣战；`canClaim` 政变判定改为查 `appointments` 的 `office` 键；`fam_yan`（皇室）与燕国 `fam_yn` 家族 id 分离。
+- **作弊**：`S.flags.cheat`；`pSystem` 页签 `cheat` 渲染开关与表单（`ch-money/ch-food/ch-renown/ch-prestige/ch-level/ch-morale/ch-hp/ch-merit/ch-honor`、`ch-attr-*`、`ch-skill-*`、`ch-troop-*`）；`A.cheatApply` 写入玩家并同步 `p.inv`、`p.partyCap`；`A.cheatQuick` 提供 money/food/renown/allmax/army 快捷增补；`UI.updateTop` 追加「作弊」标记。
+
+## 五、统一数据模型（`state`）
 
 ```
 state = {
@@ -78,7 +91,7 @@ state = {
 
 所有系统只读写这一个 `state`，存档即 `localStorage` 序列化。
 
-## 五、目录结构
+## 六、目录结构
 
 ```
 index.html        单页骨架
@@ -95,6 +108,6 @@ js/act.js         玩家动作与结果结算
 js/main.js        启动、主循环、输入、存档
 ```
 
-## 六、开发阶段
+## 七、开发阶段
 
 1. 静态数据与地图 → 2. 世界生成 → 3. 每日模拟与各系统逻辑 → 4. 实时战斗 → 5. 地图与 UI 面板 → 6. Node 逻辑测试 + Playwright 端到端测试 → 7. 部署 GitHub Pages。

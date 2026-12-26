@@ -127,7 +127,7 @@
   }
   function partyCap() {
     const p = P();
-    return Math.round(20 + (p.attrs.tong || 50) * 0.42 + (p.skills.tong || 0) * 0.12 + (p.rank || 0) * 3 + (p.role === 'emperor' ? 30 : 0));
+    return Math.round(20 + (p.attrs.tong || 50) * 0.42 + (p.skills.tong || 0) * 0.12 + (p.rank || 0) * 3 + (p.role === 'emperor' ? 30 : 0) + (p.extraCap || 0));
   }
   function movePlayer(dtDays) {
     const p = P(); if (p.tx == null || p.ty == null) { p.moving = false; return; }
@@ -216,6 +216,13 @@
     salary += D.RANK_STIPEND[p.title] || 0;
     if (salary) p.money += salary;
     if (p.role === 'emperor') p.money += 420;
+    else if (p.role === 'prince' && F(p.faction) && F(p.faction).rulerId === p.id) p.money += 280;
+    else if (p.role === 'ruler' && F(p.faction) && F(p.faction).rulerId === p.id) p.money += 240;
+    // 亲政之君：国库日常岁入（赋税、贡赋与公产），使朝廷财政足以运转
+    if (p.role === 'emperor' || p.role === 'prince' || p.role === 'ruler') {
+      const rf = F(p.faction);
+      if (rf && rf.rulerId === p.id) rf.treasury = Math.min(999999, (rf.treasury || 0) + (p.role === 'emperor' ? 3200 : 1000));
+    }
     // 士气与伤势
     const targetM = clamp(56 + (p.food > need * 5 ? 8 : 0) + (p.morale > 0 ? 0 : 0) - (tot > partyCap() ? 10 : 0) + Math.min(10, p.renown / 30), 10, 96);
     p.morale += (targetM - p.morale) * (p.morale > targetM ? 0.25 : 0.08);
@@ -238,7 +245,7 @@
       // 薪饷与稳定
       let upkeep = 0;
       for (const p of S.parties) if (!p.dead && p.faction === id) { for (const k in p.troops) upkeep += (p.troops[k] || 0) * (D.TROOPS[k] ? D.TROOPS[k].wage : 0.5); }
-      for (const a of S.appointments) if (a.faction === id) { const o = D.OFFICES[a.office]; if (o) upkeep += o.salary * 0.5; }
+      for (const a of S.appointments) if (a.faction === id) { const o = D.OFFICES[a.office]; if (o) upkeep += o.salary * 0.2; }
       for (const a of S.appointments) if (a.faction === id) { const c = S.chars[a.charId]; if (c && c.alive) f.treasury -= (c.corruption || 0) * 0.25; }
       f.treasury -= upkeep;
       if (f.treasury < 0) { f.treasury = Math.max(-8000, f.treasury); f.stability -= 0.4; }
@@ -372,9 +379,11 @@
           else if (chance(0.4)) makePeace(a, b);
         }
       } else {
-        // AI 宣战（非玩家势力之间，或对已建国的玩家）
-        const aP = a === P().faction, bP = b === P().faction;
-        if ((aP || bP) && P().role !== 'emperor') continue;
+        // AI 宣战（非玩家势力之间，或对已建国的玩家；藩王/外邦君主亲政后，其本国有决断之权）
+        const hp2 = P();
+        const holds = x => x === hp2.faction && ['emperor', 'prince', 'ruler', 'player'].includes(hp2.role);
+        const aP = holds(a), bP = holds(b);
+        if ((aP || bP) && hp2.role !== 'emperor') continue;
         const pa = powerFaction(a), pb = powerFaction(b);
         const ratio = pa / Math.max(1, pb), ratioB = pb / Math.max(1, pa);
         const ma = fa.type === 'vassal', mb = fb.type === 'vassal';
@@ -612,7 +621,8 @@
     t.rel = Math.max(0, (t.rel || 0)) + 10;
     // 政治联动
     if (fam) {
-      fam.allies = fam.allies || []; if (!fam.allies.includes('fam_player')) fam.allies.push('fam_player');
+      const pfam = p.familyId || 'fam_player';
+      fam.allies = fam.allies || []; if (!fam.allies.includes(pfam)) fam.allies.push(pfam);
       if (fam.headId && S.chars[fam.headId]) S.chars[fam.headId].rel = clamp((S.chars[fam.headId].rel || 0) + 14, -100, 100);
       fam.prestige += 3;
     }
@@ -631,7 +641,7 @@
     const surname = p.surname || nm[0];
     const given = nm.slice(1);
     const c = DT.world.addPerson(S, Math.random, {
-      name: surname + given, familyId: 'fam_player', gender, age: 0, lvl: 0.2, style: '世家', faction: p.faction, role: 'child',
+      name: surname + given, familyId: p.familyId || 'fam_player', gender, age: 0, lvl: 0.2, style: '世家', faction: p.faction, role: 'child',
       attrs: {
         wu: clamp(Math.round((p.attrs.wu + (mother.attrs.wu || 50)) / 2 + rnd(-12, 12)), 15, 95),
         zhi: clamp(Math.round((p.attrs.zhi + (mother.attrs.zhi || 50)) / 2 + rnd(-12, 12)), 15, 95),
@@ -649,6 +659,7 @@
   }
   function familyDaily() {
     const S = DT.S, p = P(); if (!p.alive) return;
+    const pfid = p.familyId || 'fam_player';
     // 玩家子嗣
     if (p.age >= 18) {
       for (const wid of [...(p.wives || []), ...(p.concubines || [])]) {
@@ -658,8 +669,8 @@
     }
     // NPC 婚配（不动藩王/外邦/皇室待嫁者，仅大晏世家与官员子女）
     if (S.dayAbs % 5 === 2) {
-      const freeF = Object.values(S.chars).filter(c => c.alive && c.gender === 'female' && c.age >= 18 && c.age <= 30 && !c.husbandId && c.faction === 'dayan' && c.role !== 'princess' && c.role !== 'empress' && c.familyId && c.familyId !== 'fam_yan' && c.familyId !== 'fam_player');
-      const freeM = Object.values(S.chars).filter(c => c.alive && c.gender === 'male' && c.age >= 20 && c.age <= 38 && (c.wives || []).length === 0 && c.faction === 'dayan' && c.familyId && c.familyId !== 'fam_player' && c.id !== p.id);
+      const freeF = Object.values(S.chars).filter(c => c.alive && c.gender === 'female' && c.age >= 18 && c.age <= 30 && !c.husbandId && c.faction === 'dayan' && c.role !== 'princess' && c.role !== 'empress' && c.familyId && c.familyId !== 'fam_yan' && c.familyId !== pfid);
+      const freeM = Object.values(S.chars).filter(c => c.alive && c.gender === 'male' && c.age >= 20 && c.age <= 38 && (c.wives || []).length === 0 && c.faction === 'dayan' && c.familyId && c.familyId !== pfid && c.id !== p.id);
       if (freeF.length && freeM.length && chance(0.5)) {
         const f = freeF[Math.floor(Math.random() * freeF.length)], m = freeM[Math.floor(Math.random() * freeM.length)];
         if (f.familyId !== m.familyId) {
@@ -671,6 +682,7 @@
     // AI 统治者寿终与继承
     for (const id in S.chars) {
       const c = S.chars[id]; if (!c.alive || !['emperor', 'prince', 'ruler'].includes(c.role)) continue;
+      if (c.id === p.id) continue; // 玩家自身寿元由主循环裁决
       if (c.age > 54 && chance(0.00035 + (c.age - 54) * 0.00004)) succession(c);
     }
     // 玩家家族成员年龄已更新
@@ -720,7 +732,10 @@
     S.pid = h.id;
     S.appointments.forEach(a => { if (a.charId === old.id) a.charId = h.id; });
     for (const f of Object.values(S.factions)) { if (f.rulerId === old.id) f.rulerId = h.id; if (f.heirId === old.id) f.heirId = null; }
-    S.families.fam_player.headId = h.id;
+    const oldFam = old.familyId ? S.families[old.familyId] : null;
+    const newFam = h.familyId ? S.families[h.familyId] : null;
+    if (oldFam && oldFam.headId === old.id) oldFam.headId = h.id;
+    if (newFam) newFam.headId = h.id;
     S.flags.heir = h.id;
     DT.chronicle('【承家】' + old.name + ' 薨，' + h.name + ' 继承家业', 'family');
     return { ok: true, msg: h.name + ' 继承家业' };
@@ -986,7 +1001,7 @@
         if (f.loyalty >= 45 && f.treasury > 200) { const g2 = Math.round(f.treasury * 0.1); f.treasury -= g2; ov.treasury += g2; }
         else if (f.loyalty < 40) { f.loyalty = clamp(f.loyalty - 2, 0, 100); DT.chronicle('【藩镇】' + f.name + '托词岁歉，拒缴贡赋', 'court'); }
       }
-      if ((f.loyalty < 24 && f.ambition > 58 && chance(0.012)) || (f.loyalty < 12 && chance(0.02))) rebel(f.id);
+      if (!(f.rulerId === P().id) && ((f.loyalty < 24 && f.ambition > 58 && chance(0.012)) || (f.loyalty < 12 && chance(0.02)))) rebel(f.id);
     }
   }
   function cutPrivilege(fid) { // 玩家是皇帝时"削藩/加恩"快捷
@@ -1005,7 +1020,9 @@
     if (p.role === 'prince' && ownAny >= 4 && p.renown >= 90) out.push({ id: 'found', name: '藩王称帝', desc: '拥兵 ' + ownAny + ' 城，可改元称帝，与朝廷分庭抗礼' });
     if (S.sites.luoyang.owner === p.faction && p.faction !== 'dayan') out.push({ id: 'conquer', name: '入主京师', desc: '已据洛阳，可登基称帝，承继大统' });
     if (S.sites.luoyang.owner === 'player') out.push({ id: 'conquer', name: '入主京师', desc: '已据洛阳，可登基称帝，承继大统' });
-    if (['chancellor', 'dajiangjun', 'taiwei', 'shangshuling', 'taifu'].includes(p.post) && p.faction === 'dayan' && p.renown >= 80) out.push({ id: 'coup', name: '发动政变', desc: '身居' + p.post + '，可联络宿卫与朝臣，逼宫夺位（成败系于声望与人心）' });
+    const coupOffices = ['chancellor', 'dajiangjun', 'taiwei', 'shangshuling', 'taifu'];
+    const coupApp = S.appointments.find(a => a.charId === p.id && coupOffices.includes(a.office));
+    if (coupApp && p.faction === 'dayan' && p.renown >= 80) out.push({ id: 'coup', name: '发动政变', desc: '身居' + (D.OFFICES[coupApp.office] ? D.OFFICES[coupApp.office].name : (p.post || '要职')) + '，可联络宿卫与朝臣，逼宫夺位（成败系于声望与人心）' });
     return out;
   }
   function claimEmperor(method, stateName) {
@@ -1467,7 +1484,8 @@
       if (of && of.offices) for (const k in of.offices) if (of.offices[k] === cid) of.offices[k] = null;
       S.appointments = S.appointments.filter(a => { if (a.charId === cid) { if (a.siteId && S.sites[a.siteId] && S.sites[a.siteId].lordId === cid) S.sites[a.siteId].lordId = null; return false; } return true; });
       c.role = 'follower'; c.post = '家臣'; c.faction = p.faction; c.rel = 62; c.seat = p.at || null; c.title = '';
-      S.families['fam_player'].members.push(cid); c.familyId = 'fam_player';
+      const pfid2 = p.familyId || 'fam_player';
+      if (S.families[pfid2]) S.families[pfid2].members.push(cid); c.familyId = pfid2;
       DT.tip(c.name + ' 愿效犬马之劳，加入麾下', 'good');
       DT.chronicle('【归附】' + c.name + ' 归降 ' + p.name, 'world');
       return { ok: true, msg: c.name + ' 已收为己用（家臣）' };
@@ -1544,7 +1562,7 @@
     if (type === 'wife') { if (p.wives.length) return false; p.wives.push(fem.id); fem.isConcubine = false; fem.title = '正妻'; }
     else { p.concubines.push(fem.id); fem.isConcubine = true; fem.title = '侧室'; }
     fem.husbandId = p.id; fem.rel = Math.max(0, fem.rel || 0) + 8;
-    if (fem.familyId && S.families[fem.familyId]) { const fam = S.families[fem.familyId]; fam.allies = fam.allies || []; if (!fam.allies.includes('fam_player')) fam.allies.push('fam_player'); }
+    if (fem.familyId && S.families[fem.familyId]) { const fam = S.families[fem.familyId]; fam.allies = fam.allies || []; const pf = p.familyId || 'fam_player'; if (!fam.allies.includes(pf)) fam.allies.push(pf); }
     DT.chronicle('【联姻】' + fem.name + ' 嫁与 ' + p.name, 'family');
     return true;
   }

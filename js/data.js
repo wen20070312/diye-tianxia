@@ -371,6 +371,74 @@
     },
   };
 
+  // ================= 角色开局（帝王将相） =================
+  // kind: emperor 皇帝 / prince 藩王 / office 朝堂重臣 / general 沙场名将 / ruler 外邦君主
+  // key : 查找目标人物的标识（office/general 用官职 key；prince/ruler 用势力 key）
+  // money/food/cap/troops 为开局初始资源；mergeParty=true 时把原人物亲卫并入部曲
+  D.ROLE_STARTS = [
+    { id: 'emperor', group: '帝王', kind: 'emperor', key: 'emperor', tag: '帝', name: '大晏天子', who: '晏弘',
+      desc: '开局即为大晏皇帝，御极承平。圣旨奏折、任免百官、分封削藩、外交征伐皆决于你；然藩镇坐大、北狄叩边，四海暗流涌动。',
+      site: 'luoyang', money: 4000, food: 3600, cap: 260, treasury: 3000, troops: { guard: 40, heavycav: 20, cavalry: 40, sword: 40, archer: 30 } },
+    { id: 'prince_yan', group: '藩王', kind: 'prince', key: 'yan', tag: '藩', name: '燕王', who: '慕容烈',
+      desc: '北疆强藩，铁骑精锐，边军只知燕王不知天子。你拥一国之兵、一藩之土，可拱卫王室，亦可问鼎中原。',
+      site: 'ji', money: 2200, food: 3000, cap: 300, treasury: 1600, mergeParty: true, troops: { militia: 60, sword: 60, archer: 50, cavalry: 60, heavycav: 20, guard: 20 } },
+    { id: 'prince_jin', group: '藩王', kind: 'prince', key: 'jin', tag: '藩', name: '晋王', who: '石崇安',
+      desc: '表里山河，盐铁丰饶。晋王雄踞太原，虎视中原，府库充盈而野心勃勃。',
+      site: 'jinyang', money: 2200, food: 3000, cap: 300, treasury: 1600, mergeParty: true, troops: { militia: 60, sword: 60, archer: 50, cavalry: 60, heavycav: 20, guard: 20 } },
+    { id: 'prince_zhao', group: '藩王', kind: 'prince', key: 'zhao', tag: '藩', name: '赵王', who: '高承业',
+      desc: '河北雄藩，户口殷实，甲兵足备，素为朝廷所忌。赵王年少气盛，锋芒毕露。',
+      site: 'yecheng', money: 2200, food: 3000, cap: 300, treasury: 1600, mergeParty: true, troops: { militia: 60, sword: 60, archer: 50, cavalry: 60, heavycav: 20, guard: 20 } },
+    { id: 'prince_liang', group: '藩王', kind: 'prince', key: 'liang', tag: '藩', name: '凉王', who: '马怀远',
+      desc: '河西走廊，西凉铁骑冠绝天下，扼丝路之咽喉。凉王豪爽善战，威震西域。',
+      site: 'wuwei', money: 2200, food: 3000, cap: 300, treasury: 1600, mergeParty: true, troops: { militia: 60, sword: 60, archer: 50, cavalry: 60, heavycav: 20, guard: 20 } },
+    { id: 'prince_shu', group: '藩王', kind: 'prince', key: 'shu', tag: '藩', name: '蜀王', who: '孟昭',
+      desc: '天府之国，蜀锦连弩，剑门雄关一夫当关。蜀王谨慎多谋，保境安民。',
+      site: 'chengdu', money: 2200, food: 3000, cap: 300, treasury: 1600, mergeParty: true, troops: { militia: 60, sword: 60, archer: 50, cavalry: 60, heavycav: 20, guard: 20 } },
+    { id: 'prince_chu', group: '藩王', kind: 'prince', key: 'chu', tag: '藩', name: '楚王', who: '桓景',
+      desc: '荆襄重镇，带甲十万，控扼长江中游。楚王圆滑而有野心，善观天下风向。',
+      site: 'xiangyang', money: 2200, food: 3000, cap: 300, treasury: 1600, mergeParty: true, troops: { militia: 60, sword: 60, archer: 50, cavalry: 60, heavycav: 20, guard: 20 } },
+    { id: 'prince_wu', group: '藩王', kind: 'prince', key: 'wu', tag: '藩', name: '吴王', who: '钱守义',
+      desc: '江南富庶，舟楫之利，财赋甲于天下。吴王富甲诸藩，府库钱粮堆积如山。',
+      site: 'jianye', money: 2200, food: 3000, cap: 300, treasury: 1600, mergeParty: true, troops: { militia: 60, sword: 60, archer: 50, cavalry: 60, heavycav: 20, guard: 20 } },
+    { id: 'prince_yue', group: '藩王', kind: 'prince', key: 'yue', tag: '藩', name: '越王', who: '赵行舟',
+      desc: '岭南僻远，海舶珍货所聚，藤甲蛮兵悍勇。越王据南海之利，坐观中原风云。',
+      site: 'panyu', money: 2200, food: 3000, cap: 300, treasury: 1600, mergeParty: true, troops: { militia: 60, sword: 60, archer: 50, cavalry: 60, heavycav: 20, guard: 20 } },
+
+    { id: 'office_chancellor', group: '朝堂重臣', kind: 'office', key: 'chancellor', tag: '相', name: '丞相', who: '王衍',
+      desc: '总百官，佐天子理万机，一人之下万人之上。朝堂党争、外戚宦官环伺，权柄与杀机并存。',
+      site: 'luoyang', money: 1800, food: 800, cap: 160, troops: { guard: 8, sword: 12, spear: 8, archer: 12, militia: 10 } },
+    { id: 'office_taiwei', group: '朝堂重臣', kind: 'office', key: 'taiwei', tag: '尉', name: '太尉', who: '李崇岳',
+      desc: '掌天下兵马，位列三公。出身军功世家，威望素著，武人归心。',
+      site: 'luoyang', money: 1800, food: 800, cap: 160, troops: { guard: 8, sword: 12, spear: 8, archer: 12, militia: 10 } },
+    { id: 'office_yushi', group: '朝堂重臣', kind: 'office', key: 'yushi_dafu', tag: '宪', name: '御史大夫', who: '张廷珪',
+      desc: '掌监察百官，风闻奏事，刚直清廉。朝野敬畏，亦为权贵所忌。',
+      site: 'luoyang', money: 1800, food: 800, cap: 160, troops: { guard: 8, sword: 12, spear: 8, archer: 12, militia: 10 } },
+    { id: 'office_shangshu', group: '朝堂重臣', kind: 'office', key: 'shangshuling', tag: '令', name: '尚书令', who: '郑清源',
+      desc: '典领尚书台，政务枢机尽出于此。世家出身，圆滑干练，门生故吏遍布朝野。',
+      site: 'luoyang', money: 1800, food: 800, cap: 160, troops: { guard: 8, sword: 12, spear: 8, archer: 12, militia: 10 } },
+
+    { id: 'gen_dajiangjun', group: '沙场名将', kind: 'general', key: 'dajiangjun', tag: '将', name: '大将军', who: '卫骁',
+      desc: '统领天下兵马，帐下皆是百战之卒，忠勇无双。出征则号令诸军，回朝则位列公卿。',
+      site: 'luoyang', money: 2000, food: 2000, cap: 260, troops: { guard: 15, heavycav: 15, cavalry: 30, sword: 20, archer: 20 } },
+    { id: 'gen_piaoqi', group: '沙场名将', kind: 'general', key: 'piaoqi', tag: '骑', name: '骠骑将军', who: '霍彦',
+      desc: '位同三公，骑兵冠绝天下。曾率羽林骑深入漠北，令北狄闻风丧胆。',
+      site: 'changan', money: 2000, food: 2000, cap: 260, troops: { guard: 15, heavycav: 15, cavalry: 30, sword: 20, archer: 20 } },
+    { id: 'gen_cheqi', group: '沙场名将', kind: 'general', key: 'cheqi', tag: '军', name: '车骑将军', who: '石韬',
+      desc: '掌征伐，镇东方，军中宿将。出身世家而久历戎行，深谙用兵之道。',
+      site: 'xuchang', money: 2000, food: 2000, cap: 260, troops: { guard: 15, heavycav: 15, cavalry: 30, sword: 20, archer: 20 } },
+    { id: 'gen_zhenjun', group: '沙场名将', kind: 'general', key: 'zhenjun', tag: '镇', name: '镇军将军', who: '冯毅',
+      desc: '镇守潼关，一夫当关万夫莫开。治军严整，刚直勇猛，为京畿屏障。',
+      site: 'tongguan', money: 2000, food: 2000, cap: 260, troops: { guard: 15, heavycav: 15, cavalry: 30, sword: 20, archer: 20 } },
+
+    { id: 'ruler_beidi', group: '外邦君主', kind: 'ruler', key: 'beidi', tag: '狄', name: '北狄单于', who: '挛鞮莫贺',
+      desc: '漠北单于，控弦十万，逐水草而居。与中原时战时和，亦可挥师南下，逐鹿天下。',
+      site: 'longcheng', money: 1600, food: 1500, cap: 260, treasury: 1200, troops: { militia: 20, archer: 30, cavalry: 40, heavycav: 20 } },
+    { id: 'ruler_nanman', group: '外邦君主', kind: 'ruler', key: 'nanman', tag: '蛮', name: '南诏王', who: '蒙归义',
+      desc: '南中诸部之王，据洱海之险，相时而动；于中原、吐蕃之间纵横捭阖。',
+      site: 'yangxie', money: 1600, food: 1500, cap: 260, treasury: 1200, troops: { militia: 20, archer: 30, cavalry: 40, heavycav: 20 } },
+  ];
+  D.ROLE_GROUPS = ['帝王', '藩王', '朝堂重臣', '沙场名将', '外邦君主'];
+
   // ================= 性格/倾向 =================
   D.FACTION_STYLES = ['清流', '世家', '外戚', '军功', '宦官', '宗室', '藩镇'];
   D.TRAITS = ['刚直', '贪婪', '勇猛', '谨慎', '野心', '忠诚', '权谋', '清廉', '豪爽', '文雅', '仁厚', '刻薄', '擅权', '圆滑', '多疑', '果决'];
