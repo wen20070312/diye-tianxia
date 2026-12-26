@@ -310,6 +310,7 @@
           '<div class="grid g2"><div>' + attrRows + '</div><div>' + skillRows + '</div></div>' +
           '<button class="st-go" data-act="startGame">入 世</button>' +
           (hasSave ? '<button class="btn wide ghost" style="margin-top:8px;background:rgba(250,238,212,.12);color:#f1dfb8;border-color:rgba(200,165,100,.45)" data-act="openLoadFromStart">读取存档</button>' : '') +
+          '<button class="btn wide ghost" style="margin-top:8px;background:rgba(250,238,212,.12);color:#f1dfb8;border-color:rgba(200,165,100,.45)" data-act="importPrompt">导入存档</button>' +
           '<div class="st-foot">支持键鼠与触屏 · 可离线游玩 · 存档保存在本机浏览器</div>' +
         '</div>' +
       '</div>' +

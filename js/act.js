@@ -803,25 +803,53 @@
   };
   A.exportSave = function () { DT.Save.exportFile(); };
   A.importPrompt = function () {
+    const MAX = 50 * 1024 * 1024;
+    const put = (file) => {
+      if (!file) return;
+      if (file.size > MAX) { toast('文件过大（超过 50 MB）', 'bad'); return; }
+      const rd = new FileReader();
+      rd.onload = () => {
+        const t = document.getElementById('m-import'); if (t) t.value = String(rd.result || '');
+        const tip = document.getElementById('m-import-tip');
+        if (tip) tip.innerHTML = '已读取文件：<b>' + esc(file.name) + '</b>（' + Math.max(1, Math.round(file.size / 1024)) + ' KB），点「导入」继续。';
+      };
+      rd.onerror = () => toast('读取文件失败', 'bad');
+      rd.readAsText(file);
+    };
     UI.modal({
-      title: '导入存档', body: '<div class="small">将先前导出的存档 JSON 内容粘贴于下方，或选择文件。</div><textarea id="m-import" class="m-input" style="height:120px;font-size:12px;letter-spacing:0" placeholder="粘贴存档 JSON…"></textarea><div style="margin-top:8px"><input type="file" id="m-import-file" accept=".json,application/json" class="small"></div>',
+      title: '导入存档',
+      body: '<div class="small">选择先前导出的存档 JSON 文件，或把文件拖到下方框内，也可以直接粘贴内容。</div>' +
+        '<div id="m-drop" style="margin-top:8px;padding:14px;border:1px dashed rgba(200,165,100,.5);border-radius:8px;text-align:center" class="small">' +
+        '<div>将 .json 存档文件拖到此处</div><div style="margin-top:6px"><input type="file" id="m-import-file" accept=".json,application/json" class="small"></div>' +
+        '<div id="m-import-tip" class="tiny muted" style="margin-top:6px">尚未选择文件</div></div>' +
+        '<textarea id="m-import" class="m-input" style="height:120px;font-size:12px;letter-spacing:0;margin-top:8px" placeholder="或在此粘贴存档 JSON…"></textarea>',
       acts: [{ label: '取消', cls: 'ghost' }, {
         label: '导入', cls: 'primary', fn: () => {
           const txt = (document.getElementById('m-import') || {}).value || '';
-          if (!txt.trim()) { toast('请粘贴存档内容或选择文件', 'bad'); return false; }
-          const r = DT.Save.importText(txt);
-          if (r.ok) { toast('导入成功', 'good'); UI.closeModal(); } else { toast(r.msg || '存档损坏', 'bad'); return false; }
+          if (!txt.trim()) { toast('请选择存档文件或粘贴存档内容', 'bad'); return false; }
+          const r = DT.Save.parse(txt);
+          if (!r.ok) { toast(r.msg || '存档损坏', 'bad'); return false; }
+          const running = DT.main.started && DT.S;
+          UI.confirm('确认导入', '<div class="small">即将导入以下存档：</div><div class="card" style="margin-top:6px">' + esc(r.meta) + '</div>' +
+            '<div class="tiny muted" style="margin-top:6px">' + (running ? '当前进度将被覆盖（可先取消并导出备份）。' : '导入后直接进入游戏。') + '导入的进度会自动存为「自动存档」。</div>', () => {
+            const res = DT.Save.importText(txt);
+            if (!res.ok) { toast(res.msg || '导入失败', 'bad'); return; }
+            DT.Save.save('auto', true);
+            toast('导入成功', 'good');
+          }, '确认导入', 'primary');
+          return false;
         },
       }],
     });
     setTimeout(() => {
       const f = document.getElementById('m-import-file');
-      if (f) f.onchange = () => {
-        const file = f.files && f.files[0]; if (!file) return;
-        const rd = new FileReader();
-        rd.onload = () => { const t = document.getElementById('m-import'); if (t) t.value = String(rd.result || ''); };
-        rd.readAsText(file);
-      };
+      const drop = document.getElementById('m-drop');
+      if (f) f.onchange = () => put(f.files && f.files[0]);
+      if (drop) {
+        drop.ondragover = (e) => { e.preventDefault(); drop.style.background = 'rgba(200,165,100,.12)'; };
+        drop.ondragleave = () => { drop.style.background = ''; };
+        drop.ondrop = (e) => { e.preventDefault(); drop.style.background = ''; put(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]); };
+      }
     }, 50);
   };
   A.succeedModal = function (ds) {

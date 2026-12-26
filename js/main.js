@@ -54,9 +54,10 @@
     } catch (e) { return { ok: false, msg: '存档损坏：' + e.message }; }
   };
   Save.del = function (slot) { const ls = store(); if (ls) ls.removeItem(PREFIX + slot); };
+  Save.pack = function () { return { v: 1, at: Date.now(), meta: metaOf(DT.S), state: DT.S }; };
   Save.exportFile = function () {
     if (!DT.S) return;
-    const blob = new Blob([JSON.stringify({ v: 1, at: Date.now(), meta: metaOf(DT.S), state: DT.S }, null, 1)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify(Save.pack(), null, 1)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = '帝业天下-存档-' + (P().name || '无名') + '-' + DT.fmtShort(DT.S.dayAbs).replace(/[月日]/g, '') + '.json';
@@ -64,14 +65,18 @@
     setTimeout(() => { URL.revokeObjectURL(a.href); if (a.parentNode) a.parentNode.removeChild(a); }, 400);
     UI.toast('已导出存档文件', 'good');
   };
+  Save.parse = function (txt) {
+    let o;
+    try { o = JSON.parse(txt); } catch (e) { return { ok: false, msg: '解析失败：' + e.message }; }
+    const st = o && o.state ? o.state : (o && o.chars ? o : null);
+    if (!st || !st.chars || !st.chars[st.pid] || typeof st.dayAbs !== 'number') return { ok: false, msg: '不是有效的存档数据' };
+    return { ok: true, state: st, meta: (o && o.meta) || metaOf(st), at: (o && o.at) || 0 };
+  };
   Save.importText = function (txt) {
-    try {
-      const o = JSON.parse(txt);
-      const st = o && o.state ? o.state : (o && o.chars ? o : null);
-      if (!st || !st.chars || !st.chars[st.pid]) return { ok: false, msg: '不是有效的存档数据' };
-      DT.S = st; main.afterLoad();
-      return { ok: true };
-    } catch (e) { return { ok: false, msg: '解析失败：' + e.message }; }
+    const r = Save.parse(txt);
+    if (!r.ok) return r;
+    DT.S = r.state; main.afterLoad();
+    return r;
   };
 
   // ================= 启动 =================

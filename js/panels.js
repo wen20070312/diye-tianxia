@@ -453,7 +453,7 @@
       const slots = DT.Save.slots();
       html.push('<div class="card">' + slots.map(s => '<div class="li"><div class="grow"><b>' + esc(s.name) + '</b><div class="tiny muted">' + esc(s.meta || '（空）') + '</div></div>' + s.buttons + '</div>').join('') + '</div>');
       html.push(UI.sec('导出与导入', '换设备游玩，或备份你的天下'));
-      html.push('<div class="card"><div class="row"><button class="btn sm" data-act="exportSave">导出存档（JSON）</button><button class="btn sm ghost" data-act="importPrompt">导入存档</button></div><div class="tiny muted" style="margin-top:6px">导出文件包含完整世界状态（人物、朝代、外交、家族等），可另存备份。</div></div>');
+      html.push('<div class="card"><div class="row"><button class="btn sm" data-act="exportSave">导出存档（JSON）</button><button class="btn sm ghost" data-act="importPrompt">导入存档</button></div><div class="tiny muted" style="margin-top:6px">导出文件包含完整世界状态（人物、朝代、外交、家族等），可换设备继续游玩或另存备份；导入支持选择文件、拖拽与粘贴，确认后自动存为自动存档。</div></div>');
       const heirs = (p.children || []).map(id => st.chars[id]).filter(c => c && c.alive);
       html.push(UI.sec('家业传承', '传位与更替'));
       html.push('<div class="card"><div class="small">你现年 ' + p.age + ' 岁。可指定继承人承继家业、爵位、官职与部曲；若寿终之时无嗣，基业将随你而去。</div>' +
