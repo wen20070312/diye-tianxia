@@ -1,0 +1,16 @@
+{
+  "name": "帝业：天下",
+  "short_name": "帝业天下",
+  "description": "以中国古代王朝为背景的高自由度历史战争沙盒 RPG：大地图探索、实时战斗、官爵科举、称帝封藩、家族传承。",
+  "lang": "zh-CN",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0e0b08",
+  "theme_color": "#14100c",
+  "icons": [
+    { "src": "assets/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "assets/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

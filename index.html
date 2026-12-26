@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#14100c">
+<title>帝业：天下 · 中国古代历史战争沙盒 RPG</title>
+<meta name="description" content="《帝业：天下》——以中国古代王朝为背景的高自由度历史战争沙盒 RPG：大地图探索、实时战斗、招兵买马、官爵科举、称帝封藩、家族传承。">
+<link rel="icon" type="image/png" href="assets/icon-192.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="game">
+  <canvas id="map-canvas"></canvas>
+
+  <header id="topbar">
+    <div class="tb-left">
+      <div class="tb-seal">帝业</div>
+      <div class="tb-date-wrap">
+        <div id="tb-date">承平三年 正月初一</div>
+        <div id="tb-title">在野 · 布衣</div>
+      </div>
+    </div>
+    <div class="tb-chips">
+      <span class="chip" id="tb-money" title="银两"></span>
+      <span class="chip" id="tb-food" title="粮草"></span>
+      <span class="chip" id="tb-troops" title="部曲"></span>
+      <span class="chip" id="tb-renown" title="声望"></span>
+    </div>
+    <div class="tb-right">
+      <div class="speed" id="speed-ctl">
+        <button id="sp-pause" title="暂停（空格）">❚❚</button>
+        <button id="sp-1" class="on" title="常速">1×</button>
+        <button id="sp-2" title="疾行">2×</button>
+        <button id="sp-3" title="飞驰">3×</button>
+      </div>
+      <button id="btn-sys" class="tb-menu" title="菜单与存档">☰</button>
+    </div>
+  </header>
+
+  <nav id="dock">
+    <button data-panel="char"><b>人</b><span>人物</span></button>
+    <button data-panel="army"><b>兵</b><span>队伍</span></button>
+    <button data-panel="family"><b>族</b><span>家族</span></button>
+    <button data-panel="court"><b>朝</b><span>朝廷</span></button>
+    <button data-panel="diplo"><b>交</b><span>外交</span></button>
+    <button data-panel="quest"><b>令</b><span>任务</span></button>
+    <button data-panel="system"><b>档</b><span>存档</span></button>
+  </nav>
+
+  <div id="hint"></div>
+  <div id="mini-log"></div>
+
+  <aside id="panel" class="hidden" aria-hidden="true">
+    <div class="p-top">
+      <div class="p-heading"><span class="p-seal">卷</span><div><div id="panel-title">卷宗</div><div id="panel-sub"></div></div></div>
+      <button id="panel-close" title="关闭（Esc）">✕</button>
+    </div>
+    <div id="panel-body"></div>
+  </aside>
+
+</div>
+
+<section id="start">
+  <div class="start-bg"></div>
+  <div id="start-inner"></div>
+</section>
+
+<div id="modal" class="hidden"><div id="modal-box"></div></div>
+<div id="toast"></div>
+
+<section id="battle" class="hidden">
+  <canvas id="battle-canvas"></canvas>
+  <div id="b-hud">
+    <div id="b-top">
+      <div class="b-side b-ally"><span id="b-ally-n"></span><i class="b-mor" id="b-ally-mor"><b></b></i></div>
+      <div class="b-mid"><div id="b-kind">野战</div><div id="b-clock">0:00</div></div>
+      <div class="b-side b-foe"><i class="b-mor" id="b-foe-mor"><b></b></i><span id="b-foe-n"></span></div>
+    </div>
+    <div id="b-msg"></div>
+    <div id="b-orders">
+      <button data-od="charge">全军冲锋</button>
+      <button data-od="follow">随我冲杀</button>
+      <button data-od="hold">列阵坚守</button>
+      <button data-od="volley">弓弩齐射</button>
+      <button data-od="retreat">鸣金撤退</button>
+    </div>
+    <div id="b-touch">
+      <div id="joy"><i id="joy-knob"></i></div>
+      <div class="b-tbtns">
+        <button id="bt-block">格挡</button>
+        <button id="bt-atk">攻击</button>
+      </div>
+    </div>
+    <div id="b-pause-tip" class="hidden">— 已暂停，按 空格 继续 —</div>
+  </div>
+</section>
+
+<div id="loading">
+  <div class="ld-seal">帝业</div>
+  <div class="ld-title">天下</div>
+  <p id="ld-text">正在展开山河图卷……</p>
+</div>
+
+<script src="js/core.js"></script>
+<script src="js/data.js"></script>
+<script src="js/world.js"></script>
+<script src="js/sim.js"></script>
+<script src="js/battle.js"></script>
+<script src="js/map.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/panels.js"></script>
+<script src="js/act.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
