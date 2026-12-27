@@ -908,8 +908,8 @@
     const st = S(), p = P(); if (!st || !st.flags.cheat) return toast('请先开启作弊模式', 'bad');
     const get = (id, def) => { const e = document.getElementById(id); const v = e ? parseFloat(e.value) : NaN; return isNaN(v) ? def : v; };
     const cl = (v, a, b) => Math.max(a, Math.min(b, v));
-    p.money = Math.round(cl(get('ch-money', p.money || 0), -9999999, 999999999));
-    p.food = Math.round(cl(get('ch-food', p.food || 0), 0, 999999));
+    p.money = Math.round(cl(get('ch-money', p.money || 0), -999999999, 999999999999999));
+    p.food = Math.round(cl(get('ch-food', p.food || 0), 0, 999999999999999));
     p.renown = Math.round(cl(get('ch-renown', p.renown || 0), 0, 999999));
     p.prestige = Math.round(cl(get('ch-prestige', p.prestige || 0), 0, 9999));
     p.level = Math.round(cl(get('ch-level', p.level || 1), 1, 99));
@@ -923,12 +923,15 @@
     for (const k in p.skills) p.skills[k] = Math.round(cl(get('ch-skill-' + k, p.skills[k]), 1, 200));
     p.troops = p.troops || {};
     for (const k in D.TROOPS) {
-      const n = Math.round(cl(get('ch-troop-' + k, p.troops[k] || 0), 0, 99999));
+      const n = Math.round(cl(get('ch-troop-' + k, p.troops[k] || 0), 0, 9999999));
       if (n > 0) p.troops[k] = n; else delete p.troops[k];
     }
+    // 统兵规模：直接设定部曲上限（基础值之外的差额记入 extraCap）
+    const capV = Math.round(cl(get('ch-cap', sim.partyCap()), 0, 99999999));
+    p.extraCap = Math.max(0, capV - sim.partyCapBase());
     p.inv = Object.assign({}, p.troops);
     p.partyCap = sim.partyCap();
-    toast('作弊修改已生效', 'gold');
+    toast('作弊修改已生效 · 部曲上限 ' + p.partyCap + ' 人', 'gold');
     refresh();
   };
   A.cheatQuick = function (ds) {
@@ -938,6 +941,7 @@
     else if (ds.k === 'renown') p.renown = (p.renown || 0) + 100;
     else if (ds.k === 'allmax') { for (const k in p.attrs) p.attrs[k] = 99; for (const k in p.skills) p.skills[k] = 99; }
     else if (ds.k === 'army') { p.troops = p.troops || {}; for (const k in D.TROOPS) p.troops[k] = (p.troops[k] || 0) + 100; p.inv = Object.assign({}, p.troops); p.partyCap = sim.partyCap(); }
+    else if (ds.k === 'cap') { p.extraCap = (p.extraCap || 0) + 100000; p.partyCap = sim.partyCap(); }
     toast('已生效', 'gold');
     refresh();
   };

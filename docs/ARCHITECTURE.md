@@ -46,7 +46,8 @@ WebBand 是一款纯浏览器、零构建的《骑马与砍杀：战团》式 2D
 ## 三、大战场实现（2000 人同屏）
 
 - **规模上限**：`Battle.MAX = 2000`，每场战斗参战总兵力默认上限 2000（双方合计）。超出时小的一方全额入场，余额归多的一方；兵力悬殊时（大的一方超过半数上限）按比例分摊。`opts.cap` 可限制小规模战斗（如比武）。
-- **密集方阵**：`fieldRects / formationSlot` 按战场类型（野战/攻城/守城）划分两军战区，列数随战场宽度自适应，自动排布横列、错位、纵深，千人也保持整齐军阵。
+- **宏大战场**：`B.field = { w: 1800, h: 1300 }`（原 1100×900），`WALL_Y = 500`、`SIDE_PAD = 60`、城墙 `y=500`、城门居中 `820~980`；`makeGround` 纹理/树石数量按面积放大，四周以暗角柔化代替明显矩形框；缩放 `base = min(w/1080, h/820)`（手机 `w/540`）。野战两军区：我方 `yTop=800~1270`、敌方 `yTop=30~500`，前排相距 **300**；玩家位于我方前排后 30；攻城：攻方 `600~1270`、守方城内 `30~460`（弓手上墙 `486`）；比武用居中紧凑区（间距 120）。
+- **密集方阵**：`fieldRects / formationSlot` 按战场类型（野战/攻城/守城/比武）划分两军战区，列数随战场宽度自适应，自动排布横列、错位、纵深，千人也保持整齐军阵。
 - **性能**：
   - 空间网格（`CELL = 68`）索引全部单位：索敌、分离、坚守射击均为 O(1) 邻域查询，避免 O(n²) 两两扫描；
   - 3 级细节：人数 > 220 启用简化小人（`drawBodyLod`），并按 0.84 / 0.7 / 0.62 / 0.56 缩放；> 1400 人时镜头再拉远，单帧仍保持流畅；
@@ -63,7 +64,13 @@ WebBand 是一款纯浏览器、零构建的《骑马与砍杀：战团》式 2D
   - 玩家继承属性/技能/性情/家族/妻妾子女/官职，姓名留空沿用本名；`emperor` 设 `title='皇帝', rank=9, role='emperor', playerReign`，`prince` 设 `title='X王', role='prince'`，`ruler` 设 `title/role='ruler'`；
   - 藩王合并亲卫队伍兵力；其余原属 NPC 队伍通过 `pickPartyLeader()` 另委同势力将领；玩家部曲上限加成 `P.extraCap = rs.cap`；驻地取 `rs.site`。
 - **联动**：`sim.partyCap` 计 `extraCap`；`playerDaily` 给君主个人俸给与国库岁入；`familyDaily/giveBirth/marry/disposePrisoner/forceWedPlayer/inheritPlayer` 均改用 `p.familyId` 而非硬编码 `fam_player`；`vassalDaily/diploDaily` 对玩家亲政之国不做 AI 叛乱/宣战；`canClaim` 政变判定改为查 `appointments` 的 `office` 键；`fam_yan`（皇室）与燕国 `fam_yn` 家族 id 分离。
-- **作弊**：`S.flags.cheat`；`pSystem` 页签 `cheat` 渲染开关与表单（`ch-money/ch-food/ch-renown/ch-prestige/ch-level/ch-morale/ch-hp/ch-merit/ch-honor`、`ch-attr-*`、`ch-skill-*`、`ch-troop-*`）；`A.cheatApply` 写入玩家并同步 `p.inv`、`p.partyCap`；`A.cheatQuick` 提供 money/food/renown/allmax/army 快捷增补；`UI.updateTop` 追加「作弊」标记。
+- **作弊**：`S.flags.cheat`；`pSystem` 页签 `cheat` 渲染开关与表单（`ch-money/ch-food/ch-renown/ch-prestige/ch-level/ch-morale/ch-hp/ch-merit/ch-honor`、`ch-cap` 统兵规模、`ch-attr-*`、`ch-skill-*`、`ch-troop-*`）；`A.cheatApply` 写入玩家并同步 `p.inv`、`p.partyCap`，其中 `ch-cap` 以 `p.extraCap = 设定上限 − sim.partyCapBase()` 生效（`sim.partyCap = partyCapBase() + extraCap`）；上限：银两/粮草 9×10¹⁴、单兵种 999 万；`A.cheatQuick` 提供 money/food/renown/allmax/army/cap 快捷增补；`UI.updateTop` 追加「作弊」标记，亿级以上数值缩写为「X.XX 亿 / 万亿」。
+
+## 四·附、地图渲染与势力涂色板块
+
+- `Map.build()` 生成三层离屏画布：`base`（海面、陆地底色、大区风貌、沙石点）→ `terr`（势力涂色板块）→ `relief`（森林、山脉、湖泊、河流、官道、海岸线、纸纹），渲染时按 `base → terr → relief` 叠放，使色块不遮盖山水地貌。
+- `Map.buildTerr()`：把每个非「贼」据点作站点，在 400×250 网格（`TCELL=4`）上逐格求最近据点归属势力（加权 Voronoi 近似），低分辨率着色后平滑放大到 1600×1000，整体 α=0.55，并裁剪在陆地多边形内；相邻不同势力的格边合并成一条路径，先描米色衬底（4px, α0.5）再描深墨国界线（1.8px, α0.9）。
+- 版图动态：`terrKey(S)` 为全部据点 `owner` 签名；`Map.render` 每 500ms 检查一次，签名变化即调用 `buildTerr()` 重绘（攻城易主、藩王自立、玩家建国均即时反映）。
 
 ## 五、统一数据模型（`state`）
 

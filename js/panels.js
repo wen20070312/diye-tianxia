@@ -492,20 +492,22 @@
           numF('银两', 'ch-money', Math.round(p.money || 0)) + numF('粮草（石）', 'ch-food', Math.floor(p.food || 0)) + numF('声望', 'ch-renown', Math.round(p.renown || 0)) +
           numF('威望', 'ch-prestige', Math.round(p.prestige || 0)) + numF('等级', 'ch-level', p.level || 1) + numF('士气', 'ch-morale', Math.round(p.morale || 0)) +
           numF('生命', 'ch-hp', Math.round(p.hp || 100)) + numF('功勋', 'ch-merit', Math.round(p.merit || 0)) + numF('道义', 'ch-honor', Math.round(p.honor || 0)) +
-          '</div></div>');
+          numF('统兵规模（部曲上限）', 'ch-cap', DT.sim.partyCap()) +
+          '</div><div class="tiny muted" style="margin-top:6px">银两、粮草与各兵种数量均可填至数百万、数亿；统兵规模即部曲上限，设为 200000 即可统领二十万大军而不受超编惩罚。</div></div>');
         html.push(UI.sec('六维属性', '1 – 200'));
         html.push('<div class="card"><div class="ch-grid">' + Object.keys(attrName).map(k => numF(attrName[k], 'ch-attr-' + k, p.attrs[k])).join('') + '</div></div>');
         html.push(UI.sec('六艺技能', '1 – 200'));
         html.push('<div class="card"><div class="ch-grid">' + Object.keys(skillName).map(k => numF(skillName[k], 'ch-skill-' + k, p.skills[k])).join('') + '</div></div>');
-        html.push(UI.sec('兵种数量', '0 – 99999 · 超出部曲上限会拖慢行军'));
+        html.push(UI.sec('兵种数量', '0 – 9999999 · 超出部曲上限会拖慢行军、降低士气'));
         html.push('<div class="card"><div class="ch-grid">' + Object.keys(D.TROOPS).map(k => numF(D.TROOPS[k].name, 'ch-troop-' + k, (p.troops && p.troops[k]) || 0)).join('') + '</div>' +
-          '<div class="tiny muted" style="margin-top:6px">当前部曲上限：<b>' + DT.sim.partyCap() + '</b> 人</div></div>');
+          '<div class="tiny muted" style="margin-top:6px">现有部曲 <b>' + DT.sim.totalTroops(p.troops || {}) + '</b> 人 / 部曲上限 <b>' + DT.sim.partyCap() + '</b> 人</div></div>');
         html.push('<div class="card"><div class="row"><button class="btn sm primary" data-act="cheatApply">应用修改</button>' +
           '<button class="btn xs" data-act="cheatQuick" data-k="money">银两 +1000</button>' +
           '<button class="btn xs" data-act="cheatQuick" data-k="food">粮草 +100</button>' +
           '<button class="btn xs" data-act="cheatQuick" data-k="renown">声望 +100</button>' +
           '<button class="btn xs" data-act="cheatQuick" data-k="allmax">属性技能全满</button>' +
-          '<button class="btn xs" data-act="cheatQuick" data-k="army">各兵种 +100</button></div></div>');
+          '<button class="btn xs" data-act="cheatQuick" data-k="army">各兵种 +100</button>' +
+          '<button class="btn xs" data-act="cheatQuick" data-k="cap">统兵 +10 万</button></div></div>');
       } else {
         html.push('<div class="card muted tiny">作弊模式关闭中。开启后可在本页修改钱粮声望、属性技能与兵种数量；亦可点击上方「开启作弊」随时启用或停用。</div>');
       }

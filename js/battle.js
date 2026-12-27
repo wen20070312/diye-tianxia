@@ -3,7 +3,7 @@
   const DT = g.DT, D = DT.DATA, U = DT.U;
   const B = (DT.Battle = {
     active: false, paused: false, opts: null, units: [], arrows: [], fx: [], t: 0,
-    field: { w: 1100, h: 900 }, cam: { x: 550, y: 450, zoom: 1 }, order: 'charge',
+    field: { w: 1800, h: 1300 }, cam: { x: 900, y: 650, zoom: 1 }, order: 'charge',
     morale: { 0: 100, 1: 100 }, reserve: { 0: [], 1: [] }, startN: { 0: 0, 1: 0 },
     wall: null, gate: null, player: null, playerDown: false, nextId: 1, endT: 0, endWin: null,
     msgT: 0, keys: {}, mouse: { x: 0, y: 0, down: false, rdown: false }, joy: { active: false, x: 0, y: 0 },
@@ -61,7 +61,7 @@
     const w = window.innerWidth, h = window.innerHeight;
     B.dpr = dpr; B.cw = w; B.ch = h;
     B.canvas.width = Math.round(w * dpr); B.canvas.height = Math.round(h * dpr);
-    const base = Math.max(0.55, Math.min(1.55, w < 720 ? w / 540 : Math.min(w / 860, h / 640)));
+    const base = Math.max(0.55, Math.min(1.55, w < 720 ? w / 540 : Math.min(w / 1080, h / 820)));
     const wk = B.opts && (B.opts.kind === 'siege' || B.opts.kind === 'defend') ? 0.8 : 1;
     const big = B.totalN > 1100 ? 0.76 : B.totalN > 500 ? 0.88 : 1;
     B.cam.zoom = Math.max(0.46, Math.min(1.55, base * wk * big));
@@ -72,16 +72,22 @@
   B.MAX = MAXB;
   const CELL = 68;
 
-  // 布阵区域：按战场类型划分两军站位
+  // 布阵区域：按战场类型划分两军站位（大地图：1800×1300，城墙在 y=500）
+  const WALL_Y = 500, SIDE_PAD = 60;
   function fieldRects(kind) {
     const F = B.field;
-    const inCity = { x0: 50, x1: F.w - 50, yTop: 26, yBot: 328 };
-    const outField = { x0: 50, x1: F.w - 50, yTop: 424, yBot: 878 };
+    const inCity = { x0: SIDE_PAD, x1: F.w - SIDE_PAD, yTop: 30, yBot: WALL_Y - 40 };
+    const outField = { x0: SIDE_PAD, x1: F.w - SIDE_PAD, yTop: WALL_Y + 100, yBot: F.h - 30 };
     if (kind === 'siege') return { 0: { r: outField, frontTop: true }, 1: { r: inCity, frontTop: false } };
     if (kind === 'defend') return { 0: { r: inCity, frontTop: false }, 1: { r: outField, frontTop: true } };
+    if (kind === 'arena') return {
+      0: { r: { x0: F.w / 2 - 260, x1: F.w / 2 + 260, yTop: 760, yBot: 860 }, frontTop: true },
+      1: { r: { x0: F.w / 2 - 260, x1: F.w / 2 + 260, yTop: 560, yBot: 650 }, frontTop: false },
+    };
+    // 野战：两军列大阵对峙，前排初始相距 300 世界单位
     return {
-      0: { r: { x0: 50, x1: F.w - 50, yTop: 462, yBot: 878 }, frontTop: true },
-      1: { r: { x0: 50, x1: F.w - 50, yTop: 26, yBot: 428 }, frontTop: false },
+      0: { r: { x0: SIDE_PAD, x1: F.w - SIDE_PAD, yTop: 800, yBot: F.h - 30 }, frontTop: true },
+      1: { r: { x0: SIDE_PAD, x1: F.w - SIDE_PAD, yTop: 30, yBot: 500 }, frontTop: false },
     };
   }
   // 军阵槽位：把 cap 名士卒排成密集方阵（列数随战场宽度自适应）
@@ -150,12 +156,12 @@
       const defN = defSide === 0 ? B.startN[0] : B.startN[1];
       const wf = Math.max(1, defN / 110);
       const hp0 = Math.round((520 + (opts.wallHp || 0)) * wf);
-      B.wall = { y: 360, x0: 60, x1: F.w - 60, gateX0: 500, gateX1: 620, hp: hp0, max: hp0, defSide };
+      B.wall = { y: WALL_Y, x0: SIDE_PAD, x1: F.w - SIDE_PAD, gateX0: F.w / 2 - 80, gateX1: F.w / 2 + 80, hp: hp0, max: hp0, defSide };
     }
 
     // 布阵
     const geo = fieldRects(opts.kind); B.geo = geo;
-    const puPos = { x: F.w / 2, y: geo[0].frontTop ? geo[0].r.yTop + 44 : geo[0].r.yBot - 26 };
+    const puPos = { x: F.w / 2, y: geo[0].frontTop ? geo[0].r.yTop + 30 : geo[0].r.yBot - 26 };
     let allySpawned = 0;
     // 玩家
     if (hasP) {
@@ -185,7 +191,7 @@
       for (const u of B.units) {
         if (placed >= wallN) break;
         if (u.side === 1 && (u.type === 'archer' || u.type === 'crossbow')) {
-          u.x = 100 + (placed + 0.5) * ((F.w - 200) / wallN); u.y = B.wall.y - 14; placed++;
+          u.x = B.wall.x0 + 40 + (placed + 0.5) * ((B.wall.x1 - B.wall.x0 - 80) / wallN); u.y = B.wall.y - 14; placed++;
         }
       }
     }
@@ -288,7 +294,7 @@
     // 相机跟随
     let fx = B.cam.x, fy = B.cam.y;
     if (p && p.alive) { fx = p.x; fy = p.y; } else { let cx = 0, cy = 0, n = 0; for (const u of B.units) if (u.alive && u.side === 0) { cx += u.x; cy += u.y; n++; } if (n) { fx = cx / n; fy = cy / n; } }
-    if (B.wall) fy = Math.max(300, Math.min(645, fy));
+    if (B.wall) fy = Math.max(300, Math.min(F.h - 255, fy));
     B.cam.x += (fx - B.cam.x) * Math.min(1, dt * 5); B.cam.y += (fy - B.cam.y) * Math.min(1, dt * 5);
     // 视野夹取在地面范围内
     { const hw = B.cw / B.cam.zoom / 2, hh = B.ch / B.cam.zoom / 2, pad = B.groundPad || 0;
@@ -513,8 +519,9 @@
     const w = B.wall; if (!w || w.hp <= 0) return;
     if (u.cdT > 0) return;
     u.cdT = u.cd * 0.9;
-    w.hp = Math.max(0, w.hp - u.atk * 1.6); spawnSpark(560 + Math.random() * 40 - 20, w.y, '#d9b06a');
-    if (w.hp <= 0) { spawnRing(560, w.y, '#ffd27a'); showMsg('城门已破！杀入城中！'); B.fx.push({ kind: 'boom', x: 560, y: w.y, t: 0, life: 0.8 }); }
+    const gx = (w.gateX0 + w.gateX1) / 2;
+    w.hp = Math.max(0, w.hp - u.atk * 1.6); spawnSpark(gx + Math.random() * 40 - 20, w.y, '#d9b06a');
+    if (w.hp <= 0) { spawnRing(gx, w.y, '#ffd27a'); showMsg('城门已破！杀入城中！'); B.fx.push({ kind: 'boom', x: gx, y: w.y, t: 0, life: 0.8 }); }
     updateHud();
   }
   function shootArrow(u, t) {
@@ -682,8 +689,9 @@
     if (kind === 'siege' || kind === 'defend') { g1.addColorStop(0, '#56653f'); g1.addColorStop(0.28, '#5c6b45'); g1.addColorStop(0.55, '#6f7b4e'); g1.addColorStop(1, '#8a7b55'); } else { g1.addColorStop(0, '#5c6a3a'); g1.addColorStop(0.28, '#62713f'); g1.addColorStop(0.66, '#72814a'); g1.addColorStop(1, '#7e7a4c'); }
     x.fillStyle = g1; x.fillRect(0, 0, c.width, c.height);
     x.save(); x.translate(PAD, PAD);
-    // 草地纹理（含边界外延）
-    for (let i = 0; i < 3600; i++) {
+    // 草地纹理（含边界外延，密度随场地面积）
+    const AREA = (F.w * F.h) / (1100 * 900);
+    for (let i = 0; i < Math.round(3600 * AREA); i++) {
       const px = -PAD + Math.random() * (F.w + PAD * 2), py = -PAD + Math.random() * (F.h + PAD * 2); x.fillStyle = Math.random() < 0.5 ? 'rgba(50,66,36,.35)' : 'rgba(150,160,90,.28)';
       x.fillRect(px, py, 2 + Math.random() * 2, 2 + Math.random() * 3);
     }
@@ -691,9 +699,9 @@
     x.strokeStyle = 'rgba(160,140,96,.38)'; x.lineWidth = 46; x.lineCap = 'round'; x.beginPath(); x.moveTo(F.w / 2, 0); x.bezierCurveTo(F.w / 2 - 60, F.h * 0.3, F.w / 2 + 60, F.h * 0.65, F.w / 2, F.h); x.stroke();
     x.strokeStyle = 'rgba(190,170,120,.22)'; x.lineWidth = 22; x.stroke();
     // 石块
-    for (let i = 0; i < 64; i++) { const px = -PAD + Math.random() * (F.w + PAD * 2), py = -PAD + Math.random() * (F.h + PAD * 2), r = 3 + Math.random() * 6; x.fillStyle = 'rgba(90,88,76,.4)'; x.beginPath(); x.ellipse(px, py, r, r * 0.65, 0, 0, 7); x.fill(); }
+    for (let i = 0; i < Math.round(64 * AREA); i++) { const px = -PAD + Math.random() * (F.w + PAD * 2), py = -PAD + Math.random() * (F.h + PAD * 2), r = 3 + Math.random() * 6; x.fillStyle = 'rgba(90,88,76,.4)'; x.beginPath(); x.ellipse(px, py, r, r * 0.65, 0, 0, 7); x.fill(); }
     // 树丛（边界外）
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < Math.round(30 * AREA); i++) {
       const edge = Math.random() < 0.5, px = -PAD + Math.random() * (F.w + PAD * 2), py = edge ? (Math.random() < 0.5 ? -PAD + Math.random() * PAD * 0.7 : F.h + PAD * 0.3 + Math.random() * PAD * 0.7) : (Math.random() < 0.5 ? -PAD + Math.random() * PAD * 0.7 : F.w + PAD * 0.3 + Math.random() * PAD * 0.7);
       x.fillStyle = 'rgba(40,58,32,.55)'; x.beginPath(); x.ellipse(px, py, 22 + Math.random() * 20, 16 + Math.random() * 12, 0, 0, 7); x.fill();
       x.fillStyle = 'rgba(74,96,54,.5)'; x.beginPath(); x.ellipse(px - 4, py - 4, 14 + Math.random() * 10, 10 + Math.random() * 6, 0, 0, 7); x.fill();
@@ -701,9 +709,9 @@
     x.restore();
     if (kind === 'siege' || kind === 'defend') {
       // 城内石板地
-      x.fillStyle = 'rgba(110,104,88,.5)'; x.fillRect(0, 0, F.w, 360);
-      for (let yy = 0; yy < 360; yy += 44) { x.strokeStyle = 'rgba(60,56,46,.25)'; x.beginPath(); x.moveTo(0, yy); x.lineTo(F.w, yy); x.stroke(); }
-      for (let yy = 0; yy < 360; yy += 44) { x.strokeStyle = 'rgba(60,56,46,.15)'; for (let xx = (yy / 44 % 2) * 40; xx < F.w; xx += 80) { x.beginPath(); x.moveTo(xx, yy); x.lineTo(xx, yy + 44); x.stroke(); } }
+      x.fillStyle = 'rgba(110,104,88,.5)'; x.fillRect(0, 0, F.w, WALL_Y);
+      for (let yy = 0; yy < WALL_Y; yy += 44) { x.strokeStyle = 'rgba(60,56,46,.25)'; x.beginPath(); x.moveTo(0, yy); x.lineTo(F.w, yy); x.stroke(); }
+      for (let yy = 0; yy < WALL_Y; yy += 44) { x.strokeStyle = 'rgba(60,56,46,.15)'; for (let xx = (yy / 44 % 2) * 40; xx < F.w; xx += 80) { x.beginPath(); x.moveTo(xx, yy); x.lineTo(xx, yy + 44); x.stroke(); } }
     }
     return c;
   }
@@ -726,8 +734,11 @@
         if (gx1 > gx0 && gy1 > gy0) ctx.drawImage(B.ground, gx0 + pad, gy0 + pad, gx1 - gx0, gy1 - gy0, gx0, gy0, gx1 - gx0, gy1 - gy0);
       }
     }
-    // 战场边界
-    ctx.strokeStyle = 'rgba(30,24,14,.5)'; ctx.lineWidth = 6; ctx.strokeRect(0, 0, F.w, F.h);
+    // 战场边界：以四周草木/暗影柔化代替生硬线框
+    { const eg = ctx.createLinearGradient(0, 0, 0, 90); eg.addColorStop(0, 'rgba(26,30,18,.42)'); eg.addColorStop(1, 'rgba(26,30,18,0)'); ctx.fillStyle = eg; ctx.fillRect(0, 0, F.w, 90);
+      ctx.save(); ctx.translate(0, F.h); ctx.scale(1, -1); ctx.fillStyle = eg; ctx.fillRect(0, 0, F.w, 90); ctx.restore();
+      const egx = ctx.createLinearGradient(0, 0, 90, 0); egx.addColorStop(0, 'rgba(26,30,18,.42)'); egx.addColorStop(1, 'rgba(26,30,18,0)'); ctx.fillStyle = egx; ctx.fillRect(0, 0, 90, F.h);
+      ctx.save(); ctx.translate(F.w, 0); ctx.scale(-1, 1); ctx.fillStyle = egx; ctx.fillRect(0, 0, 90, F.h); ctx.restore(); }
     // 城墙
     if (B.wall) drawWall(ctx);
     // 箭矢

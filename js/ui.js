@@ -163,8 +163,10 @@
     const money = Math.round(p.money || 0);
     const food = Math.floor(p.food || 0);
     const tot = DT.sim.totalTroops(p.troops || {});
-    const mEl = $('#tb-money'); if (mEl) { mEl.innerHTML = '<b>银</b>' + U.money(money); mEl.className = 'chip' + (money < 0 ? ' warn' : ''); }
-    const fEl = $('#tb-food'); if (fEl) { fEl.innerHTML = '<b>粮</b>' + food + ' 石'; fEl.title = '粮草：每人每日耗 0.32 石，可在集市购买'; fEl.className = 'chip' + (food <= 2 ? ' warn' : ''); }
+    // 大数缩写（作弊模式下可达亿万级，避免顶栏被挤出屏幕）
+    const bigNum = v => { const n = Math.abs(v); if (n >= 1e12) return (v / 1e12).toFixed(2) + ' 万亿'; if (n >= 1e8) return (v / 1e8).toFixed(2) + ' 亿'; return null; };
+    const mEl = $('#tb-money'); if (mEl) { const mb = bigNum(money); mEl.innerHTML = '<b>银</b>' + (mb ? mb + '两' : U.money(money)); mEl.title = '银两：' + U.money(money); mEl.className = 'chip' + (money < 0 ? ' warn' : ''); }
+    const fEl = $('#tb-food'); if (fEl) { const fb = bigNum(food); fEl.innerHTML = '<b>粮</b>' + (fb ? fb + '石' : food + ' 石'); fEl.title = '粮草：' + food + ' 石 · 每人每日耗 0.32 石，可在集市购买'; fEl.className = 'chip' + (food <= 2 ? ' warn' : ''); }
     const tEl2 = $('#tb-troops'); if (tEl2) { tEl2.innerHTML = '<b>兵</b>' + tot + '/' + (p.partyCap || DT.sim.partyCap()); tEl2.className = 'chip' + (tot > DT.sim.partyCap() ? ' warn' : ''); }
     const rEl = $('#tb-renown'); if (rEl) { rEl.innerHTML = '<b>望</b>' + Math.round(p.renown || 0); }
     // 速度按钮

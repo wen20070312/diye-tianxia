@@ -125,10 +125,11 @@
     if (tot > cap) sp *= Math.max(0.6, 1 - (tot - cap) / cap * 0.3);
     return sp;
   }
-  function partyCap() {
+  function partyCapBase() {
     const p = P();
-    return Math.round(20 + (p.attrs.tong || 50) * 0.42 + (p.skills.tong || 0) * 0.12 + (p.rank || 0) * 3 + (p.role === 'emperor' ? 30 : 0) + (p.extraCap || 0));
+    return Math.round(20 + (p.attrs.tong || 50) * 0.42 + (p.skills.tong || 0) * 0.12 + (p.rank || 0) * 3 + (p.role === 'emperor' ? 30 : 0));
   }
+  function partyCap() { return partyCapBase() + (P().extraCap || 0); }
   function movePlayer(dtDays) {
     const p = P(); if (p.tx == null || p.ty == null) { p.moving = false; return; }
     const dx = p.tx - p.x, dy = p.ty - p.y, d = Math.hypot(dx, dy), dist = playerSpeed() * dtDays;
@@ -1579,7 +1580,7 @@
   DT.sim = {
     P, F, site, dip, k2, isWar, totalTroops, power, troopText, charName, powerFaction, garrisonPower,
     effOf, appointmentsOf, officeHolder, officeAt, assign, dismiss, nearSite, price, buyPrice, sellPrice,
-    tick, advanceDays, daily, playerSpeed, partyCap, movePlayer, moveParties, releaseCaptive, payRansom, escapeCaptive,
+    tick, advanceDays, daily, playerSpeed, partyCap, partyCapBase, movePlayer, moveParties, releaseCaptive, payRansom, escapeCaptive,
     declareWar, makePeace, warTargets, diploCan, diploAct,
     canMarry, marry, giveBirth, familyDaily, succession, inheritPlayer,
     examDaily, bribeExam, onExamPass,

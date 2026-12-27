@@ -1,7 +1,7 @@
 /* ============ 帝业：天下 · 大地图（青绿山水） ============ */
 (function (g) {
   const DT = g.DT, D = DT.DATA, U = DT.U;
-  const M = (DT.Map = { canvas: null, ctx: null, base: null, cw: 0, ch: 0, dpr: 1, hover: null, onTap: null, pointers: new Map(), drag: null, pinch: null });
+  const M = (DT.Map = { canvas: null, ctx: null, base: null, relief: null, terr: null, _terrKey: '', _terrT: 0, cw: 0, ch: 0, dpr: 1, hover: null, onTap: null, pointers: new Map(), drag: null, pinch: null });
 
   const LAND = [[40,150],[140,120],[260,130],[360,100],[480,70],[600,42],[720,35],[840,50],[960,58],[1080,82],[1200,100],[1300,150],[1420,182],[1452,232],[1424,292],[1372,322],[1322,300],[1272,280],[1232,272],[1192,290],[1162,268],[1148,240],[1100,226],[1052,236],[1038,272],[1002,300],[1020,338],[1080,352],[1140,350],[1182,370],[1232,364],[1272,340],[1302,354],[1262,390],[1200,410],[1140,436],[1100,470],[1076,510],[1092,550],[1122,580],[1142,610],[1162,640],[1202,650],[1236,670],[1246,710],[1226,750],[1210,790],[1180,830],[1140,860],[1090,880],[1040,904],[1000,914],[960,904],[920,900],[882,926],[860,950],[830,925],[790,910],[750,924],[720,898],[690,880],[660,870],[620,875],[560,860],[500,870],[440,880],[400,842],[360,802],[330,760],[300,722],[260,692],[220,660],[190,620],[160,572],[120,522],[100,472],[70,422],[55,360],[58,300],[40,240],[30,190]];
   const RANGES = [
@@ -69,9 +69,76 @@
     c.restore();
   }
 
+  // ---------- 势力涂色板块（Voronoi 分区 + 国界线） ----------
+  const TCELL = 4, TW = 400, TH = 250;
+  function terrKey(S) { let k = ''; for (const id in S.sites) k += S.sites[id].owner + '|'; return k; }
+  M.buildTerr = function () {
+    const S = DT.S;
+    let cv = M.terr;
+    if (!cv) cv = M.terr = document.createElement('canvas');
+    cv.width = 1600; cv.height = 1000;
+    const c = cv.getContext('2d'); c.clearRect(0, 0, 1600, 1000);
+    if (!S) { M._terrKey = ''; return; }
+    M._terrKey = terrKey(S);
+    const facIds = [], facCol = [], sites = [];
+    for (const id in S.sites) {
+      const s = S.sites[id]; if (!s.owner || s.owner === 'zei') continue;
+      const f = S.factions[s.owner]; if (!f) continue;
+      if (facIds.indexOf(s.owner) < 0) { facIds.push(s.owner); facCol.push(f.color); }
+      sites.push(s);
+    }
+    if (!sites.length) return;
+    const fi = {}; facIds.forEach((id, i) => { fi[id] = i; });
+    // 低分辨率网格：逐格归属最近据点的势力
+    const own = new Int16Array(TW * TH).fill(-1);
+    for (let gy = 0; gy < TH; gy++) {
+      const py = gy * TCELL + TCELL / 2;
+      for (let gx = 0; gx < TW; gx++) {
+        const px = gx * TCELL + TCELL / 2; let bd = 1e18, bi = -1;
+        for (let i = 0; i < sites.length; i++) { const s = sites[i]; const dx = s.x - px, dy = s.y - py; const d = dx * dx + dy * dy; if (d < bd) { bd = d; bi = i; } }
+        if (bi >= 0) own[gy * TW + gx] = fi[sites[bi].owner];
+      }
+    }
+    // 低分辨率着色（每格 1 像素），再平滑放大到 1600×1000，形成柔和的水彩板块
+    const low = document.createElement('canvas'); low.width = TW; low.height = TH; const lc = low.getContext('2d');
+    for (let gy = 0; gy < TH; gy++) {
+      let gx = 0;
+      while (gx < TW) {
+        const a = own[gy * TW + gx];
+        if (a < 0) { gx++; continue; }
+        let ex = gx + 1; while (ex < TW && own[gy * TW + ex] === a) ex++;
+        lc.fillStyle = facCol[a]; lc.fillRect(gx, gy, ex - gx, 1);
+        gx = ex;
+      }
+    }
+    c.save(); pathPoly(c, LAND); c.clip();
+    c.imageSmoothingEnabled = true; if ('imageSmoothingQuality' in c) c.imageSmoothingQuality = 'high';
+    c.globalAlpha = 0.55; c.drawImage(low, 0, 0, TW, TH, 0, 0, 1600, 1000); c.globalAlpha = 1;
+    // 国界：不同势力相邻的格子边缘描线（浅色衬底 + 深墨线）
+    const segs = [];
+    for (let gy = 0; gy < TH; gy++) for (let gx = 0; gx < TW; gx++) {
+      const a = own[gy * TW + gx]; if (a < 0) continue;
+      if (gx + 1 < TW) { const b = own[gy * TW + gx + 1]; if (b >= 0 && b !== a) segs.push((gx + 1) * TCELL, gy * TCELL, (gx + 1) * TCELL, (gy + 1) * TCELL); }
+      if (gy + 1 < TH) { const b = own[(gy + 1) * TW + gx]; if (b >= 0 && b !== a) segs.push(gx * TCELL, (gy + 1) * TCELL, (gx + 1) * TCELL, (gy + 1) * TCELL); }
+    }
+    if (segs.length) {
+      const strokeAll = (color, w, alpha) => {
+        c.globalAlpha = alpha; c.beginPath();
+        for (let i = 0; i < segs.length; i += 4) { c.moveTo(segs[i], segs[i + 1]); c.lineTo(segs[i + 2], segs[i + 3]); }
+        c.strokeStyle = color; c.lineWidth = w; c.lineJoin = 'round'; c.lineCap = 'round'; c.stroke();
+      };
+      strokeAll('#fbf1d6', 4.0, 0.5);
+      strokeAll('#2c2012', 1.8, 0.9);
+      c.globalAlpha = 1;
+    }
+    c.restore();
+  };
+
+  // ---------- 底图烘焙：地形底色 + 地貌层 + 势力涂色板块 ----------
   M.build = function () {
     const S = DT.S;
     const W = 1600, H = 1000, K = 2;
+    // ===== 1) 底图：海面、陆地底色、大区风貌、沙石点 =====
     const cv = document.createElement('canvas'); cv.width = W * K; cv.height = H * K; const c = cv.getContext('2d'); c.scale(K, K);
     // 海
     const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#6f9c9e'); g.addColorStop(0.5, '#83afa8'); g.addColorStop(1, '#659195'); c.fillStyle = g; c.fillRect(0, 0, W, H);
@@ -97,37 +164,37 @@
     // 草原沙点、戈壁砾石
     for (let i = 0; i < 260; i++) { const x = 60 + Math.random() * 400, y = 210 + Math.random() * 130; c.fillStyle = 'rgba(150,120,70,.35)'; c.fillRect(x, y, 2, 1.4); }
     for (let i = 0; i < 520; i++) { const x = 200 + Math.random() * 840, y = 45 + Math.random() * 110; c.fillStyle = 'rgba(120,130,70,.35)'; c.fillRect(x, y, 1.4, 3); }
+    c.restore();
+    M.base = cv;
+
+    // ===== 2) 地貌层：森林、山脉、湖泊、河流、官道（在势力色块之上，保持山水清晰） =====
+    const rv = document.createElement('canvas'); rv.width = W * K; rv.height = H * K; const r = rv.getContext('2d'); r.scale(K, K);
+    r.save(); pathPoly(r, LAND); r.clip();
     // 森林
     FORESTS.forEach(([fx, fy, fr, fn]) => {
-      for (let i = 0; i < fn; i++) { const a = Math.random() * 7, d = Math.sqrt(Math.random()) * fr; drawTree(c, fx + Math.cos(a) * d, fy + Math.sin(a) * d * 0.7, 3.2 + Math.random() * 2.6); }
+      for (let i = 0; i < fn; i++) { const a = Math.random() * 7, d = Math.sqrt(Math.random()) * fr; drawTree(r, fx + Math.cos(a) * d, fy + Math.sin(a) * d * 0.7, 3.2 + Math.random() * 2.6); }
     });
     // 山脉
-    RANGES.forEach(r => drawRange(c, r.pts, r.n, r.s));
+    RANGES.forEach(rg => drawRange(r, rg.pts, rg.n, rg.s));
     // 河流与湖泊
-    D.RIVERS.forEach(r => drawRiver(c, r.pts, r.w));
-    D.LAKE.forEach(([lx, ly, rx0, ry0]) => { const rx = rx0 * 0.8, ry = ry0 * 0.8; c.fillStyle = 'rgba(72,116,120,.45)'; c.beginPath(); c.ellipse(lx, ly + 1.5, rx + 2.5, ry + 2, 0, 0, 7); c.fill(); c.fillStyle = 'rgba(140,188,192,.92)'; c.beginPath(); c.ellipse(lx, ly, rx, ry, 0, 0, 7); c.fill(); c.strokeStyle = 'rgba(220,240,236,.42)'; c.lineWidth = 1.2; c.beginPath(); c.ellipse(lx - rx * 0.2, ly - ry * 0.25, rx * 0.5, ry * 0.4, 0, 0, 7); c.stroke(); });
+    D.RIVERS.forEach(rv2 => drawRiver(r, rv2.pts, rv2.w));
+    D.LAKE.forEach(([lx, ly, rx0, ry0]) => { const rx = rx0 * 0.8, ry = ry0 * 0.8; r.fillStyle = 'rgba(72,116,120,.45)'; r.beginPath(); r.ellipse(lx, ly + 1.5, rx + 2.5, ry + 2, 0, 0, 7); r.fill(); r.fillStyle = 'rgba(140,188,192,.92)'; r.beginPath(); r.ellipse(lx, ly, rx, ry, 0, 0, 7); r.fill(); r.strokeStyle = 'rgba(220,240,236,.42)'; r.lineWidth = 1.2; r.beginPath(); r.ellipse(lx - rx * 0.2, ly - ry * 0.25, rx * 0.5, ry * 0.4, 0, 0, 7); r.stroke(); });
     // 官道
-    c.save(); c.setLineDash([5, 5]); c.lineWidth = 1.5; c.strokeStyle = 'rgba(246,230,190,.62)';
-    D.ROADS.forEach(([a, b]) => { const sa = S.sites[a], sb = S.sites[b]; if (!sa || !sb) return; c.beginPath(); c.moveTo(sa.x, sa.y); const mx = (sa.x + sb.x) / 2 + (sb.y - sa.y) * 0.06, my = (sa.y + sb.y) / 2 + (sa.x - sb.x) * 0.06; c.quadraticCurveTo(mx, my, sb.x, sb.y); c.stroke(); });
-    c.restore();
-    // 势力疆域晕染（需已生成世界）
-    if (S) Object.values(S.sites).forEach(s => {
-      const f = S.factions[s.owner]; if (!f || s.owner === 'zei') return;
-      const R = s.type === 'capital' ? 78 : ['zhou', 'wai'].includes(s.type) ? 58 : ['jun'].includes(s.type) ? 42 : ['xian', 'guan'].includes(s.type) ? 26 : 16;
-      const rg = c.createRadialGradient(s.x, s.y, 2, s.x, s.y, R);
-      const col = hexA(f.color, 0.26), col0 = hexA(f.color, 0);
-      rg.addColorStop(0, col); rg.addColorStop(1, col0);
-      c.fillStyle = rg; c.beginPath(); c.arc(s.x, s.y, R, 0, 7); c.fill();
-    });
-    c.restore();
+    const siteMap = (S && S.sites) || {};
+    r.save(); r.setLineDash([5, 5]); r.lineWidth = 1.5; r.strokeStyle = 'rgba(246,230,190,.62)';
+    D.ROADS.forEach(([a, b]) => { const sa = siteMap[a], sb = siteMap[b]; if (!sa || !sb) return; r.beginPath(); r.moveTo(sa.x, sa.y); const mx = (sa.x + sb.x) / 2 + (sb.y - sa.y) * 0.06, my = (sa.y + sb.y) / 2 + (sa.x - sb.x) * 0.06; r.quadraticCurveTo(mx, my, sb.x, sb.y); r.stroke(); });
+    r.restore();
+    r.restore();
     // 海岸线（墨线）
-    pathPoly(c, LAND); c.strokeStyle = 'rgba(34,52,46,.78)'; c.lineWidth = 2.5; c.lineJoin = 'round'; c.stroke();
-    c.save(); pathPoly(c, LAND); c.clip(); pathPoly(c, LAND); c.strokeStyle = 'rgba(250,244,220,.55)'; c.lineWidth = 5.5; c.globalAlpha = 0.35; c.stroke(); c.restore();
+    pathPoly(r, LAND); r.strokeStyle = 'rgba(34,52,46,.78)'; r.lineWidth = 2.5; r.lineJoin = 'round'; r.stroke();
+    r.save(); pathPoly(r, LAND); r.clip(); pathPoly(r, LAND); r.strokeStyle = 'rgba(250,244,220,.55)'; r.lineWidth = 5.5; r.globalAlpha = 0.35; r.stroke(); r.restore();
     // 纸纹
-    c.save(); c.globalAlpha = 0.05; for (let i = 0; i < 2600; i++) { c.fillStyle = Math.random() < 0.5 ? '#3a2c18' : '#fff6dc'; c.fillRect(Math.random() * W, Math.random() * H, 1.2, 1.2); } c.restore();
-    M.base = cv;
+    r.save(); r.globalAlpha = 0.05; for (let i = 0; i < 3200; i++) { r.fillStyle = Math.random() < 0.5 ? '#3a2c18' : '#fff6dc'; r.fillRect(Math.random() * W, Math.random() * H, 1.2, 1.2); } r.restore();
+    M.relief = rv;
+
+    // ===== 3) 势力涂色板块 =====
+    M.buildTerr();
   };
-  function hexA(hex, a) { const h = hex.replace('#', ''); const n = parseInt(h.length === 3 ? h.split('').map(x => x + x).join('') : h, 16); return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')'; }
 
   // ---------- 相机 ----------
   function clampCam() {
@@ -226,6 +293,10 @@
     c.fillStyle = '#7ea19f'; c.fillRect(0, 0, M.cw, M.ch);
     c.save(); c.translate(M.cw / 2, M.ch / 2); c.scale(cam.zoom, cam.zoom); c.translate(-cam.x, -cam.y);
     if (M.base) c.drawImage(M.base, 0, 0, 1600, 1000);
+    // 势力涂色板块（版图变化时自动重建）
+    if (S && (!M._terrT || ts - M._terrT > 500)) { M._terrT = ts; const tk = terrKey(S); if (tk !== M._terrKey) M.buildTerr(); }
+    if (M.terr && S) c.drawImage(M.terr, 0, 0, 1600, 1000);
+    if (M.relief) c.drawImage(M.relief, 0, 0, 1600, 1000);
     // 可视范围
     const vx0 = cam.x - M.cw / 2 / cam.zoom, vx1 = cam.x + M.cw / 2 / cam.zoom, vy0 = cam.y - M.ch / 2 / cam.zoom, vy1 = cam.y + M.ch / 2 / cam.zoom;
     // 城池图标与文字
