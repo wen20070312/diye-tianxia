@@ -268,6 +268,10 @@
         });
       }
     }
+    // 降国待决：若抉择弹窗被意外关闭（如按 Esc），重新弹出，直至玩家择定受降或灭国
+    if (st.flags && st.flags.fallenOffer && !DT.Battle.active && !UI.modalOpen() && DT.Act && DT.Act.fallOfferModal) {
+      DT.Act.fallOfferModal();
+    }
     DT.Map.render(ts);
     UI.tick();
   }

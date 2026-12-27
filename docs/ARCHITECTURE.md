@@ -64,6 +64,19 @@ WebBand 是一款纯浏览器、零构建的《骑马与砍杀：战团》式 2D
   - `A.rescueSite({sid})`：校验己方、围城中、玩家距城 ≤80 → `launchPartyBattle(q, 'field', { rescueSiteId, title:'解围·城名', renown:12, merit:10 })`。
   - `onBattleEnd` 胜利分支：扫 `S.sites` 中 `sg.partyId === ctx.partyId && isMySite(s)` 者 → 解围（`s.siege = null`、`lifted = true`、声望 +8 功勋 +4、国史【解围】）；`lifted || ctx.kind === 'defend'` 且围城之师存活 → `softenTroops(q.troops, 0.12)` + `retreatParty(q)`（`status='idle'`、`goal={type:'home'}`、`retreatUntil = S.dayAbs + 10`、`tx/ty` 指回本城）；`partyDaily` 中 `retreatUntil` 未到期只回城不主动出兵。战报追加「· 围城已解」。
   - 围城之师被全歼 → `q.dead = true`，`status` 复位 `'idle'`，`respawnParty` 复活时同样复位，避免复活后残留围城状态。
+- **村庄攻占**：
+  - `panels.pSite`「兵戎相见」对 `s.type === 'cun'` 增加「攻占村庄」按钮（`data-act="attackSite"`），`siteModal` 在 `here && !mine && s.type === 'cun'` 时也提供「攻占村庄」；「劫掠村庄」（`raidSite`）保留。
+  - `attackSite(s, 'siege')`：对村庄用 `doBattle({ kind:'field', title:'攻占 · 村名', ctx:{ kind:'siege', siteId, enemyFaction, ... } })`——战场为村口野战（无城墙，`B.opts.kind='field'`），胜利仍由 `onBattleEnd` 按 `ctx.kind==='siege'` 调 `captureSite` 占村（`s.owner = newOwner, s.lordId = 'player'`）。
+  - `captureSite` 对村庄改置 `s.garrison = { militia: 10 }`（非城池的 72 人重兵）。
+- **降国抉择（受降 / 灭国）**：
+  - `captureSite` 中 `remain = sites.filter(owner === oldOwner && type !== 'zhai').length === 0` 时：`mineConquest = byPlayer && (newOwner === 'player' || ['emperor','ruler','prince'].includes(p.role))`。为真则写 `S.flags.fallenOffer = { faction, name, siteId, day }`（不立即灭国，国史【亡国】），否则保持原自动灭国（NPC 灭国、大燕臣属攻取、已有待决时兜底）。
+  - `doBattle.onEnd`：`win && S.flags.fallenOffer` 时把战报正文并入 `A.fallOfferModal(reportBody)`（标题「降国待决 · 国名」，`dismiss:false`，两按钮「受降 · 其君臣为我所用」「灭国 · 绝其社稷」）。`main.frame` 每帧检测 `S.flags.fallenOffer && !DT.Battle.active && !UI.modalOpen()` → 再次 `fallOfferModal()`（Esc 关掉也会重弹）。
+  - `A.fallChoice({ f, act })` → `sim.resolveFallen(fid, act)`（返回 `false` 以保留结果弹窗）：
+    - 公共：撤去 `s.siege.by === fid` 的围城并复位围城队；`fid` 全部队伍标记 `dead`、`respawn = 0`；删除 `faction === fid` 的 `appointments`；清空旧 `post`。
+    - `destroy`：`of.dead = true; of.type = 'destroyed'; of.destroyedBy = newFid`，声望 +8 功勋 +4，人物不归附。
+    - `surrender`：`of.dead = true; of.type='destroyed'; of.surrenderedTo = of.mergedInto = newFid`。`ruler / official / general / prince` 且非玩家俘虏者：`faction = newFid, role = 'follower', post = '降臣', title = '', rank = 0`，记录 `formerFaction/formerRole/formerPost/formerTitle/isFallenRuler`，加入 `fam_player.members`；其余人众 `faction = newFid`（保留原 role）。若 `p.role === 'emperor'`，对玩家名下城市（按 `capital/zhou/jun/xian` 与刚占城优先）用 `assign()` 补缺：每城先授 `zhoumu/taishou/xianling`，再授 `cishi/juncheng/xiancheng`（每人至多一职，空缺才授）。另：国库 30% 入 `p.money`，`newFac.prestige +4`，声望 +15、功勋 +8、道义 +6，国史【受降】。
+  - 结果弹窗 `A.fallChoice` 列出归降者（原身份 · 授职/降臣）、已授官职与后续提示（已称帝：去「朝堂 · 百官职官表」改任；未称帝：先为家臣，登基后可授官）。
+  - 亡国清理：`partyDaily` 对 `F(q.faction)` 为 `dead/destroyed` 的残部直接清除（`dead, respawn=0`）；`respawnParty` 遇亡国势力返回 `dead, respawn=0` 不再复活。
 
 ## 四、角色开局与作弊模式
 
@@ -106,6 +119,7 @@ state = {
   exam: { ... }               // 科举届次与榜单
   diplo: { 'a|b': { status, since, ... } }
   sites[id].siege = { by, partyId, days, need, playerDefend? }  // 围城（无围城时为 null）
+  flags.fallenOffer = { faction, name, siteId, day } | null       // 待决的亡国（受降 / 灭国，处理完清空）
   quests: { offers, active, done }
   wars/campaigns/caravans/princes...
   chronicle: [{day, text, kind}]   // 起居注/大事记

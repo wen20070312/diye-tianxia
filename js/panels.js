@@ -224,6 +224,7 @@
     if (followers.length) {
       html.push(UI.sec('家臣', followers.length + ' 人'));
       html.push('<div class="card">' + followers.map(c => charLine(c, '家臣 · 忠 ' + Math.round(c.rel || 0))).join('') + '</div>');
+      html.push('<div class="tiny muted" style="padding:2px 4px">家臣可随你征战理政；' + (p.role === 'emperor' ? '可于「朝堂 · 百官职官表」授以官职。' : '登基称帝后可于「朝堂」授以官职，降臣亦在此列。') + '</div>');
     }
 
     // 提亲候选
@@ -671,8 +672,9 @@
           html.push(UI.sec('兵戎相见'));
           html.push('<div class="card"><div class="row">' +
             (town || s.type === 'guan' ? '<button class="btn sm primary" data-act="attackSite" data-sid="' + s.id + '">' + (atWar ? '攻城' : '攻城（将视为宣战）') + '</button>' : '') +
+            (['cun'].includes(s.type) ? '<button class="btn sm primary" data-act="attackSite" data-sid="' + s.id + '">' + (atWar ? '攻占村庄' : '攻占村庄（将视为宣战）') + '</button>' : '') +
             (['cun'].includes(s.type) ? '<button class="btn sm gold" data-act="raidSite" data-sid="' + s.id + '">劫掠村庄（不义之举）</button>' : '') +
-            (!atWar ? '<span class="tiny muted">攻城/劫掠会与 ' + esc(owner ? owner.name : '此地之主') + ' 交恶，视同宣战。</span>' : '') + '</div>' +
+            (!atWar ? '<span class="tiny muted">攻城/攻占/劫掠会与 ' + esc(owner ? owner.name : '此地之主') + ' 交恶，视同宣战。</span>' : '') + '</div>' +
             '<div class="tiny muted" style="margin-top:4px">守军 ' + DT.sim.totalTroops(s.garrison) + ' 人 · 战力 ' + Math.round(DT.sim.garrisonPower(s)) + ' · 城防 ' + Math.round(s.def0 + (s.buildings.wall || 0) * 12) + '。</div></div>');
         }
         if (here) html.push('<div class="row" style="margin-top:8px"><button class="btn ghost" data-act="leaveSite">离开此地</button></div>');

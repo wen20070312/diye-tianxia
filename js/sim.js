@@ -1225,7 +1225,8 @@
       if (q.dead) continue;
       if (q.kind === 'bandit') { banditThink(q); continue; }
       if (q.kind === 'caravan') { caravanThink(q); continue; }
-      const f = F(q.faction); if (!f) continue;
+      const f = F(q.faction);
+      if (!f || f.dead || f.type === 'destroyed') { q.dead = true; q.troops = {}; q.goal = null; q.tx = null; q.ty = null; q.status = 'idle'; q.respawn = 0; continue; }
       const wars = warTargets(q.faction);
       if (wars.length) {
         const resting = q.retreatUntil && S.dayAbs < q.retreatUntil;
@@ -1295,7 +1296,7 @@
     const S = DT.S, f = F(q.faction);
     q.status = 'idle';
     if (q.kind === 'bandit') { q.troops = { militia: ri(40, 70), archer: ri(10, 24) }; const h = S.sites[q.home] || S.sites.heifeng; q.x = h.x + rnd(-10, 10); q.y = h.y + rnd(-10, 10); q.dead = false; return; }
-    if (!f) { q.dead = true; return; }
+    if (!f || f.dead || f.type === 'destroyed') { q.dead = true; q.respawn = 0; return; }
     const cap = S.sites[f.capital] || S.sites.luoyang; q.troops = { militia: 100, spear: 50, archer: 50, cavalry: 30 }; q.x = cap.x; q.y = cap.y; q.dead = false; q.home = cap.id; q.respawn = 0;
   }
   function banditThink(q) {
@@ -1351,7 +1352,7 @@
     const S = DT.S, s = S.sites[sid]; if (!s || s.owner === newOwner) return;
     const oldOwner = s.owner, oldName = (F(oldOwner) || {}).name || oldOwner, newName = (F(newOwner) || {}).name || newOwner;
     s.owner = newOwner; s.siege = null; s.lordId = null;
-    s.garrison = { militia: 40, spear: 12, archer: 12, sword: 8 };
+    s.garrison = s.type === 'cun' ? { militia: 10 } : { militia: 40, spear: 12, archer: 12, sword: 8 };
     s.wealth = Math.max(10, s.wealth - 10); s.security = Math.max(15, s.security - 15);
     if (party) { party.status = 'idle'; party.goal = null; party.tx = party.x; party.ty = party.y; }
     if (newOwner === 'dayan') { const a = S.appointments.find(x => x.office === 'taishou' && x.siteId === sid); if (a) s.lordId = a.charId; }
@@ -1363,11 +1364,118 @@
     // 势力灭国判定
     const remain = Object.values(S.sites).filter(x => x.owner === oldOwner && x.type !== 'zhai').length;
     if (remain === 0 && F(oldOwner) && oldOwner !== 'dayan' && oldOwner !== 'player' && F(oldOwner).type !== 'bandit') {
-      const of = F(oldOwner); of.dead = true; of.type = 'destroyed';
-      DT.chronicle('【灭国】' + of.name + '失其社稷，国除', 'war');
+      const of = F(oldOwner);
+      // 玩家亲自攻取其最后一地（且得地者为玩家或其君主角色）→ 不由系统直接灭国，改由玩家抉择「受降 / 灭国」
+      const mineConquest = byPlayer && (newOwner === 'player' || ['emperor', 'ruler', 'prince'].includes(p.role));
+      if (mineConquest && !S.flags.fallenOffer) {
+        S.flags.fallenOffer = { faction: oldOwner, name: of.name, siteId: sid, day: S.dayAbs };
+        DT.chronicle('【亡国】' + of.name + ' 疆土尽失，社稷存亡待决', 'war');
+        DT.tip('已尽取 ' + of.name + ' 之地！可决其降或灭其国', 'gold');
+      } else {
+        of.dead = true; of.type = 'destroyed';
+        DT.chronicle('【灭国】' + of.name + '失其社稷，国除', 'war');
+      }
     }
     if (newOwner === 'player') s.lordId = 'player';
     return true;
+  }
+
+  // ================= 降国处置：受降（为我所用）/ 灭国 =================
+  function resolveFallen(fid, act) {
+    const S = DT.S, p = P(), of = F(fid);
+    const offer = S.flags.fallenOffer;
+    if (!of || of.dead || of.type === 'destroyed') { if (offer && offer.faction === fid) S.flags.fallenOffer = null; return { ok: false, msg: '此国已亡', joined: [], granted: [] }; }
+    S.flags.fallenOffer = null;
+    const newFid = p.faction || 'player';
+    const newFac = F(newFid) || F('player');
+    const newName = (newFac && newFac.name) || '我';
+    // 撤去该国在外围城，免其既降仍困我城
+    for (const sid in S.sites) {
+      const s = S.sites[sid], sg = s.siege;
+      if (sg && sg.by === fid) {
+        s.siege = null;
+        const q = S.parties.find(x => x.id === sg.partyId);
+        if (q && q.status === 'siege') { q.status = 'idle'; q.goal = null; q.tx = q.x; q.ty = q.y; }
+      }
+    }
+    // 该国残部一律解散（避免亡国之后仍在图上流窜）
+    const wipeArmy = () => S.parties.forEach(q => {
+      if (q.faction === fid && !q.dead) { q.dead = true; q.troops = {}; q.goal = null; q.tx = null; q.ty = null; q.status = 'idle'; q.respawn = 0; q.retreatUntil = 0; }
+    });
+    // 原政权任命尽数撤销
+    S.appointments = S.appointments.filter(a => a.faction !== fid);
+    Object.values(S.chars).forEach(c => { if (c.faction === fid && c.post) c.post = ''; });
+
+    if (act !== 'surrender') {
+      of.dead = true; of.type = 'destroyed'; of.destroyedBy = newFid; of.surrenderedTo = null; of.mergedInto = null;
+      wipeArmy();
+      p.renown += 8; p.merit += 4;
+      DT.chronicle('【灭国】' + of.name + ' 社稷倾覆，宗庙绝祀，其地尽归' + newName, 'war');
+      DT.tip(of.name + ' 已亡，社稷不存', 'gold');
+      return { ok: true, act: 'destroy', msg: of.name + ' 已灭，社稷不存，宗庙绝祀。', joined: [], granted: [] };
+    }
+
+    // ---- 受降：举国归附，国君与文武入君幕府为臣 ----
+    of.dead = true; of.type = 'destroyed'; of.surrenderedTo = newFid; of.destroyedBy = newFid; of.mergedInto = newFid;
+    wipeArmy();
+    const pfid = p.familyId || 'fam_player';
+    const fam = S.families[pfid];
+    const joined = [], granted = [];
+    const pool = Object.values(S.chars).filter(c => c.alive && c.faction === fid && c.id !== p.id && !p.prisoners.includes(c.id));
+    const rulerId = of.rulerId;
+    const brass = pool.filter(c => ['ruler', 'official', 'general', 'prince'].includes(c.role) && c.gender === 'male')
+      .sort((a, b) => ((b.id === rulerId ? 1 : 0) - (a.id === rulerId ? 1 : 0)) || ((a.role === 'ruler' ? -1 : 0) - (b.role === 'ruler' ? -1 : 0)) || (((b.attrs.zheng || 0) + (b.attrs.tong || 0)) - ((a.attrs.zheng || 0) + (a.attrs.tong || 0))));
+    brass.forEach(c => {
+      c.formerFaction = c.formerFaction || fid; c.formerRole = c.formerRole || c.role; c.formerPost = c.formerPost || (c.post || '');
+      c.formerTitle = c.title || '';
+      c.isFallenRuler = (c.id === rulerId) || c.role === 'ruler';
+      c.faction = newFid; c.role = 'follower'; c.post = '降臣'; c.title = ''; c.rank = 0;
+      c.rel = clamp(Math.max(c.rel || 0, 45), 0, 100); c.seat = p.at || c.seat;
+      if (fam && !fam.members.includes(c.id)) fam.members.push(c.id);
+      joined.push(c);
+    });
+    // 其余妇孺、族眷、旧吏不再隶于亡国，改隶新主（保留原身份）
+    pool.forEach(c => { if (c.faction === fid) { c.faction = newFid; c.post = ''; } });
+
+    // 若君主已登基称帝：即刻授官——先补降国故地/本朝城池的地方主官，再补佐官
+    if (p.role === 'emperor') {
+      const rank = { capital: 0, zhou: 1, jun: 2, xian: 3 };
+      const sites = Object.values(S.sites).filter(s => s.owner === newFid && ['capital', 'zhou', 'jun', 'xian'].includes(s.type))
+        .sort((a, b) => ((a.id === (offer && offer.siteId) ? -1 : 0) - (b.id === (offer && offer.siteId) ? -1 : 0)) || ((rank[a.type] || 9) - (rank[b.type] || 9)));
+      const officesFor = s => s.type === 'zhou' ? ['zhoumu', 'cishi'] : (s.type === 'jun' || s.type === 'capital') ? ['taishou', 'juncheng'] : ['xianling', 'xiancheng'];
+      const vacant = (off, siteId) => !S.appointments.some(a => a.faction === newFid && a.office === off && (a.siteId || null) === (siteId || null));
+      // 先每城授一名主官（每位降臣最多一职），再授佐官
+      joined.forEach(c => {
+        let done = false;
+        for (const pass of [0, 1]) {
+          if (done) break;
+          for (const s of sites) {
+            if (done) break;
+            const offs = officesFor(s).slice(pass, pass + 1);
+            for (const off of offs) {
+              if (!vacant(off, s.id)) continue;
+              if (assign(off, c.id, s.id, newFid)) {
+                const o = D.OFFICES[off];
+                granted.push({ id: c.id, name: c.name, office: o.name, site: s.name });
+                done = true; break;
+              }
+            }
+          }
+        }
+      });
+    }
+    const gold = Math.max(0, Math.round((of.treasury || 0) * 0.3));
+    if (gold > 0) p.money += gold;
+    if (newFac) { newFac.prestige = Math.min(100, (newFac.prestige || 50) + 4); }
+    p.renown += 15; p.merit += 8; p.honor = (p.honor || 0) + 6;
+    const head = joined.find(c => c.id === rulerId) || joined.find(c => c.formerRole === 'ruler') || joined[0];
+    DT.chronicle('【受降】' + of.name + ' 举国归降，' + (head ? head.name : '其君臣') + ' 等' + joined.length + '人入' + newName + '为臣', 'war');
+    DT.tip('受降：' + of.name + ' 君臣归附，入你幕府' + (granted.length ? '，已授 ' + granted.length + ' 人官职' : ''), 'gold');
+    return {
+      ok: true, act: 'surrender', msg: of.name + ' 举国归降，国君及文武 ' + joined.length + ' 人归入你麾下。',
+      joined: joined.map(c => ({ id: c.id, name: c.name, formerRole: c.formerRole || '', formerTitle: c.formerTitle || '', isRuler: !!c.isFallenRuler, post: c.post || '降臣' })),
+      granted, gold,
+    };
   }
 
   // ================= 战斗结算 =================
@@ -1631,7 +1739,7 @@
     genQuestOffer, acceptQuest, finishQuest, questDaily,
     onBattleEnd, levelUpCheck, spendAttr, spendSkill,
     prisonerOptions, disposePrisoner, ransomOf, recruitPool,
-    captureSite, nearSiteName, softenTroops, healTroops, desert, isWarAny: isWar, isMySite, retreatParty,
+    captureSite, resolveFallen, nearSiteName, softenTroops, healTroops, desert, isWarAny: isWar, isMySite, retreatParty,
     playerIsEmperor, findHostage, addHostage, pickVacantXian, success: succession,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

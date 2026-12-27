@@ -524,7 +524,8 @@
       else if (dist <= 80) acts.unshift({ label: '驰援解围（城外野战）', cls: 'primary', fn: () => A.rescueSite({ sid: s.id }) });
     }
     if (!here) acts.push({ label: (mine && sg ? '火速驰援（约 ' : '前往（约 ') + Math.max(1, Math.round(dist / Math.max(1, sim.playerSpeed()))) + ' 日）', cls: 'ghost', fn: () => A.travelTo({ sid: s.id }) });
-    acts.push({ label: here ? '入城 / 进寨' : '远程查看', cls: 'primary', fn: () => { UI.openPanel('site', s.id, 'market'); } });
+    if (here && !mine && s.type === 'cun') acts.push({ label: '攻占村庄', cls: 'primary', fn: () => { A.attackSite({ sid: s.id }); return false; } });
+    acts.push({ label: here ? (s.type === 'cun' ? '进入村庄' : '入城 / 进寨') : '远程查看', cls: 'primary', fn: () => { UI.openPanel('site', s.id, 'market'); } });
     UI.modal({ title: s.name + (owner ? ' · ' + owner.short : ''), body, acts });
   }
   A.siteEnter = function (sid) { UI.closeModal(); UI.openPanel('site', sid, 'market'); };
@@ -619,13 +620,11 @@
         if (ctx.kind === 'siege') { const s = S().sites[ctx.siteId]; if (s) extra = win ? '<div class="quote">大功告成！<b>' + esc(s.name) + '</b> 已入你手。</div>' : '<div class="quote c-red">攻城受挫， ' + esc(s.name) + ' 仍在敌手。</div>'; }
         if (ctx.kind === 'raid') { const s = S().sites[ctx.siteId]; if (s) extra = '<div class="tiny muted">劫掠了 ' + esc(s.name) + '，商旅闻风绕道，道义与声名受损。</div>'; }
         if (ctx.kind === 'arena' && win) extra = '<div class="quote">校场夺魁，满座喝彩！</div>';
-        UI.modal({
-          title: win ? '大捷' : '败绩',
-          body: '<div class="lead ' + (win ? 'c-jade' : 'c-red') + '" style="font-family:var(--kai);font-size:20px">' + (win ? '我军得胜！' : '我军失利……') + '</div>' +
-            '<div class="small" style="margin-top:6px">' + (out.msg ? esc(out.msg) : '') + '</div>' + extra +
-            '<div class="grid g2 small" style="margin-top:8px"><div>我军尚存：<b>' + survivors + '</b> 人</div><div>敌军残存：<b>' + foes + '</b> 人</div><div>等级：<b>' + P().level + '</b> 级</div><div>经验：<b>' + Math.floor(P().xp) + '</b></div></div>',
-          acts: [{ label: '收兵回营', cls: 'primary' }],
-        });
+        const reportBody = '<div class="lead ' + (win ? 'c-jade' : 'c-red') + '" style="font-family:var(--kai);font-size:20px">' + (win ? '我军得胜！' : '我军失利……') + '</div>' +
+          '<div class="small" style="margin-top:6px">' + (out.msg ? esc(out.msg) : '') + '</div>' + extra +
+          '<div class="grid g2 small" style="margin-top:8px"><div>我军尚存：<b>' + survivors + '</b> 人</div><div>敌军残存：<b>' + foes + '</b> 人</div><div>等级：<b>' + P().level + '</b> 级</div><div>经验：<b>' + Math.floor(P().xp) + '</b></div></div>';
+        if (win && S().flags.fallenOffer) A.fallOfferModal(reportBody);
+        else UI.modal({ title: win ? '大捷' : '败绩', body: reportBody, acts: [{ label: '收兵回营', cls: 'primary' }] });
       },
     });
   }
@@ -697,6 +696,55 @@
     launchPartyBattle(q, 'field', { rescueSiteId: s.id, title: '解围 · ' + s.name, renown: 12, merit: 10, msg: '驰援 ' + s.name + '，于城外击退围城之军！' });
   };
 
+  // =========================================================
+  // 降国处置：玩家尽取其地后，择「受降」或「灭国」
+  // =========================================================
+  // 弹出「降国待决」弹窗（可附战报内容）；返回 false 以免调用方按钮关闭新弹窗
+  A.fallOfferModal = function (extraBody) {
+    const st = S(), p = P(), offer = st.flags.fallenOffer;
+    if (!offer) return false;
+    const f = st.factions[offer.faction];
+    if (!f || f.dead || f.type === 'destroyed') { st.flags.fallenOffer = null; return false; }
+    const cands = Object.values(st.chars).filter(c => c.alive && c.faction === offer.faction && ['ruler', 'official', 'general', 'prince'].includes(c.role) && c.gender === 'male' && !p.prisoners.includes(c.id));
+    const ruler = cands.find(c => c.role === 'ruler') || (st.chars[f.rulerId] && st.chars[f.rulerId].alive ? st.chars[f.rulerId] : null);
+    const body = (extraBody || '') +
+      '<div class="quote c-red" style="margin-top:8px"><b>' + esc(f.name) + '</b> 疆土已尽数入你之手，' + (ruler ? '国君 <b>' + esc(ruler.name) + '</b> ' : '') + '社稷倾覆在即。其君臣困守孤城，遣使请降——是受其归附、录为臣属，还是绝其宗庙、彻底灭国？</div>' +
+      '<div class="tiny muted" style="margin-top:6px">可归降者约 ' + cands.length + ' 人（国君、宗室、文臣、武将）。<b>受降</b>：其君臣入你幕府，可授官任职、为你所用；<b>灭国</b>：宗庙绝祀，其势力自此消亡。</div>';
+    UI.modal({
+      title: '降国待决 · ' + f.name, body, dismiss: false,
+      acts: [
+        { label: '受降 · 其君臣为我所用', cls: 'primary', fn: () => A.fallChoice({ f: offer.faction, act: 'surrender' }) },
+        { label: '灭国 · 绝其社稷', cls: 'gold', fn: () => A.fallChoice({ f: offer.faction, act: 'destroy' }) },
+      ],
+    });
+    return false;
+  };
+
+  A.fallChoice = function (ds) {
+    const st = S(), p = P();
+    const fname = (st.factions[ds.f] || {}).name || '';
+    const r = sim.resolveFallen(ds.f, ds.act);
+    UI.updateTop(true); if (UI.panel) UI.renderPanel(true);
+    if (!r.ok) { toast(r.msg, 'info'); return false; }
+    let body = '<div class="lead ' + (ds.act === 'surrender' ? 'c-jade' : 'c-red') + '" style="font-family:var(--kai);font-size:19px">' + (ds.act === 'surrender' ? '受降 · 举国归附' : '灭国 · 社稷倾覆') + '</div>' +
+      '<div class="small" style="margin-top:6px">' + esc(r.msg) + '</div>';
+    if (ds.act === 'surrender') {
+      if (r.gold > 0) body += '<div class="tiny muted" style="margin-top:4px">并得其府库 ' + r.gold + ' 两。</div>';
+      if (r.joined.length) {
+        const roleTxt = { ruler: '国君', official: '官员', general: '将领', prince: '宗室' };
+        body += '<div class="tiny muted" style="margin-top:8px">归降入幕（' + r.joined.length + ' 人）</div><div class="card" style="margin-top:4px">' +
+          r.joined.slice(0, 12).map(j => '<div class="li" style="padding:4px 2px"><b>' + esc(j.name) + '</b> <span class="tiny muted">原' + esc(j.isRuler ? (j.formerTitle || '国君') : (j.formerTitle || roleTxt[j.formerRole] || '臣属')) + ' · ' + (j.post && j.post !== '降臣' ? '授 ' + esc(j.post) : '现为家臣（降臣）') + '</span></div>').join('') +
+          (r.joined.length > 12 ? '<div class="tiny muted">……等共 ' + r.joined.length + ' 人</div>' : '') + '</div>';
+      }
+      if (r.granted.length) body += '<div class="tiny muted" style="margin-top:6px">已授官职：' + r.granted.map(g => esc(g.name) + ' · ' + esc(g.site) + ' ' + esc(g.office)).join('；') + '</div>';
+      body += '<div class="quote" style="margin-top:8px">' + (p.role === 'emperor' ? '降臣已入你幕府，可随时于「朝堂 · 百官职官表」改任他职。' : '降臣已入你幕府为家臣（见「家族」页），待你登基称帝后，即可于朝堂授以官职。') + '</div>';
+    } else {
+      body += '<div class="quote c-red" style="margin-top:8px">' + esc(fname) + ' 宗庙绝祀，社稷自此不存，其地尽归你手。</div>';
+    }
+    UI.modal({ title: (ds.act === 'surrender' ? '受降 · ' : '灭国 · ') + fname, body, dismiss: false, acts: [{ label: '知道了', cls: 'primary' }] });
+    return false;
+  };
+
   function attackSite(s, kind) {
     const st = S(), p = P();
     const here = p.at === s.id && Math.hypot(p.x - s.x, p.y - s.y) < 34;
@@ -709,8 +757,9 @@
     const lord = s.lordId ? st.chars[s.lordId] : null;
     const owner = st.factions[s.owner];
     const atWar = s.owner === 'zei' || p.faction === s.owner ? true : sim.isWar(p.faction, s.owner);
-    const title = kind === 'raid' ? '劫掠 ' + s.name : '攻打 ' + s.name;
-    const body = '<div class="card"><div class="lead">' + (kind === 'raid' ? '纵兵劫掠村庄，虽可掠得财物，却大损道义，并使 ' + esc(owner ? owner.name : '此地之主') + ' 结仇。' : '兴兵攻城，破门而入者得城。城中尚有守军 ' + sim.totalTroops(defTroops) + ' 人。') + '</div>' +
+    const isCun = s.type === 'cun';
+    const title = kind === 'raid' ? '劫掠 ' + s.name : (isCun ? '攻占 ' + s.name : '攻打 ' + s.name);
+    const body = '<div class="card"><div class="lead">' + (kind === 'raid' ? '纵兵劫掠村庄，虽可掠得财物，却大损道义，并使 ' + esc(owner ? owner.name : '此地之主') + ' 结仇。' : (isCun ? '兴兵攻取村落，击溃乡勇即可据而有之。村中可战乡勇约 ' + sim.totalTroops(defTroops) + ' 人。' : '兴兵攻城，破门而入者得城。城中尚有守军 ' + sim.totalTroops(defTroops) + ' 人。')) + '</div>' +
       '<div class="grid g2 small" style="margin-top:8px"><div>我军战力：<b>' + myPw + '</b></div><div>敌军战力：<b>' + disPw + '</b></div><div>我军部曲：<b>' + sim.totalTroops(p.troops || {}) + '</b></div><div>守军：<b>' + sim.totalTroops(defTroops) + '</b></div></div>' +
       '<div class="tiny muted" style="margin-top:6px">' + esc(sim.troopText(defTroops)) + '</div>' +
       (!atWar ? '<div class="quote c-red" style="margin-top:8px">你与该势力尚未交战，此举将被视为宣战！</div>' : '') + '</div>';
@@ -722,6 +771,15 @@
           if (kind === 'raid') {
             const mil = { militia: Math.max(4, Math.round(s.pop * 0.3)), archer: s.pop > 60 ? 2 : 0 };
             doBattle({ kind: 'raid', title: '劫掠 · ' + s.name, enemies: mil, enemyLeader: null, ctx: { kind: 'raid', siteId: s.id, enemyFaction: s.owner, captives: [] }, msg: '劫掠村舍！击溃乡勇，掠取财货' });
+          } else if (isCun) {
+            // 村庄无城墙：村口列阵野战，胜则据而有之（结算仍按攻占 kind='siege'）
+            const ekey = eliteKey(defTroops);
+            doBattle({
+              kind: 'field', title: '攻占 · ' + s.name, enemies: defTroops,
+              enemyLeader: { key: ekey, name: lord ? lord.name : (s.name + '里正') },
+              ctx: { kind: 'siege', siteId: s.id, enemyFaction: s.owner, renown: 10, merit: 8, captives: lord ? [lord.id] : [] },
+              msg: '兵临村口——击溃乡勇，据而有之！',
+            });
           } else {
             const ekey = eliteKey(defTroops);
             doBattle({
