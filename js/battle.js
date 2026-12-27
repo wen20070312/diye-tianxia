@@ -4,7 +4,8 @@
   const B = (DT.Battle = {
     active: false, paused: false, opts: null, units: [], arrows: [], fx: [], t: 0,
     field: { w: 1800, h: 1300 }, cam: { x: 900, y: 650, zoom: 1 }, order: 'charge',
-    morale: { 0: 100, 1: 100 }, reserve: { 0: [], 1: [] }, startN: { 0: 0, 1: 0 },
+    morale: { 0: 100, 1: 100 }, reserve: { 0: [], 1: [] }, overflow: { 0: {}, 1: {} }, startN: { 0: 0, 1: 0 },
+    fieldCap: { 0: 0, 1: 0 }, terrains: [], _terKey: '', _terMsgT: 0,
     wall: null, gate: null, player: null, playerDown: false, nextId: 1, endT: 0, endWin: null,
     msgT: 0, keys: {}, mouse: { x: 0, y: 0, down: false, rdown: false }, joy: { active: false, x: 0, y: 0 },
     ctx: null, canvas: null, dpr: 1, cw: 0, ch: 0, ground: null, canvasBound: false,
@@ -103,11 +104,77 @@
     return { x: U.clamp(x, r.x0 + 8, r.x1 - 8), y: U.clamp(y, r.yTop, r.yBot) };
   }
 
+  // ---------- 战场地形（带实际效果） ----------
+  const TER = (B.TER = {
+    plain:  { name: '草地', spd: 1.00, cav: 1.00, take: 1.00, atk: 1.00, rng: 1.00, short: '无特殊', desc: '开阔平地，行动如常' },
+    road:   { name: '官道', spd: 1.18, cav: 1.08, take: 1.00, atk: 1.00, rng: 1.00, short: '移速+18%', desc: '官道行军，移速 +18%' },
+    forest: { name: '森林', spd: 0.74, cav: 0.70, take: 0.86, atk: 0.96, rng: 0.90, noCharge: true, short: '移速-26%｜减伤14%', desc: '林间行动迟缓：移速 -26%（骑兵额外减速）· 受击伤害 -14% · 弓弩被林木遮挡伤害 -10% · 骑兵无法冲锋' },
+    hill:   { name: '丘陵', spd: 0.86, cav: 0.80, take: 0.88, atk: 1.00, rng: 1.12, short: '移速-14%｜减伤12%｜远程+12%', desc: '据高临下：移速 -14%（骑兵额外减速）· 受击伤害 -12% · 弓弩居高伤害 +12%' },
+    water:  { name: '浅滩', spd: 0.55, cav: 0.62, take: 1.12, atk: 0.94, rng: 1.00, noCharge: true, short: '移速-45%｜易伤12%', desc: '涉水而行：移速 -45%（骑兵额外减速）· 受击伤害 +12% · 骑兵无法冲锋 · 攻击 -6%' },
+    marsh:  { name: '泥沼', spd: 0.62, cav: 0.66, take: 1.06, atk: 0.95, rng: 1.00, noCharge: true, short: '移速-38%｜易伤6%', desc: '泥泞难行：移速 -38%（骑兵额外减速）· 受击伤害 +6% · 骑兵无法冲锋 · 攻击 -5%' },
+    paved:  { name: '石板', spd: 1.00, cav: 0.86, take: 1.00, atk: 1.00, rng: 1.00, short: '城内街巷', desc: '城内石板街巷，骑兵稍缓' },
+  });
+
+  // 生成当前战斗的地形（按绘制/覆盖顺序：后面的覆盖前面的判定）
+  function buildTerrain(kind) {
+    const F = B.field;
+    if (kind === 'arena') return [];
+    if (kind === 'siege' || kind === 'defend') {
+      const W = WALL_Y;
+      return [
+        { t: 'paved', x: 0, y: 0, w: F.w, h: W, label: '城内石板' },
+        { t: 'road', x: 190, y: 1092, w: F.w - 380, h: 76, label: '驰道' },
+        { t: 'road', x: F.w / 2 - 104, y: W + 66, w: 208, h: F.h - W - 66, label: '官道' },
+        { t: 'hill', x: 470, y: 900, r: 200, ry: 140, label: '丘陵' },
+        { t: 'hill', x: 1360, y: 840, r: 190, ry: 135, label: '丘陵' },
+        { t: 'forest', x: 200, y: 790, r: 165, ry: 130, label: '森林' },
+        { t: 'forest', x: 1600, y: 1010, r: 190, ry: 150, label: '森林' },
+        { t: 'forest', x: 400, y: 1240, r: 140, ry: 70, label: '森林' },
+        { t: 'marsh', x: 1440, y: 660, r: 150, ry: 50, label: '泥沼' },
+        { t: 'water', x: 90, y: W + 22, w: F.w - 180, h: 50, label: '护城河' },
+        { t: 'road', x: F.w / 2 - 108, y: W + 14, w: 216, h: 66, br: true, label: '城门石桥' },
+        { t: 'road', x: 360, y: W + 14, w: 120, h: 66, br: true, label: '木桥' },
+        { t: 'road', x: 1320, y: W + 14, w: 120, h: 66, br: true, label: '木桥' },
+      ];
+    }
+    // 野战 / 剿匪：中央官道跨河石桥，两翼丘陵、森林、泥沼
+    return [
+      { t: 'road', x: F.w / 2 - 44, y: 0, w: 88, h: F.h, label: '官道' },
+      { t: 'hill', x: 420, y: 380, r: 190, ry: 130, label: '丘陵' },
+      { t: 'hill', x: 1420, y: 410, r: 170, ry: 125, label: '丘陵' },
+      { t: 'hill', x: 630, y: 1105, r: 165, ry: 110, label: '丘陵' },
+      { t: 'forest', x: 190, y: 220, r: 155, ry: 125, label: '森林' },
+      { t: 'forest', x: 1640, y: 230, r: 150, ry: 125, label: '森林' },
+      { t: 'forest', x: 170, y: 1080, r: 165, ry: 135, label: '森林' },
+      { t: 'forest', x: 1620, y: 1090, r: 175, ry: 135, label: '森林' },
+      { t: 'marsh', x: 340, y: 752, r: 140, ry: 48, label: '泥沼' },
+      { t: 'marsh', x: 1470, y: 590, r: 130, ry: 44, label: '泥沼' },
+      { t: 'water', x: 0, y: 640, w: F.w, h: 76, label: '河流' },
+      { t: 'road', x: F.w / 2 - 58, y: 626, w: 116, h: 104, br: true, label: '石桥' },
+    ];
+  }
+
+  function terrainAt(x, y) {
+    const arr = B.terrains;
+    if (!arr || !arr.length) return { k: 'plain', d: TER.plain, name: '草地' };
+    let hit = null;
+    for (let i = 0; i < arr.length; i++) {
+      const f = arr[i];
+      if (f.w) { if (x >= f.x && x <= f.x + f.w && y >= f.y && y <= f.y + f.h) hit = f; }
+      else { const dx = (x - f.x) / f.r, dy = (y - f.y) / (f.ry || f.r); if (dx * dx + dy * dy <= 1) hit = f; }
+    }
+    if (!hit) return { k: 'plain', d: TER.plain, name: '草地' };
+    const d = TER[hit.t] || TER.plain;
+    return { k: hit.t, d, name: hit.label || d.name };
+  }
+  B.terrainAt = terrainAt;
+
   // ---------- 开始战斗 ----------
   B.start = function (opts) {
     B.init();
     B.opts = opts; B.active = true; B.paused = false; B.t = 0; B.nextId = 1; B.endT = 0; B.endWin = null;
-    B.units = []; B.arrows = []; B.fx = []; B.morale = { 0: 100, 1: 100 }; B.reserve = { 0: [], 1: [] };
+    B.units = []; B.arrows = []; B.fx = []; B.morale = { 0: 100, 1: 100 }; B.reserve = { 0: [], 1: [] }; B.overflow = { 0: {}, 1: {} };
+    B.terrains = buildTerrain(opts.kind); B._terKey = ''; B._terMsgT = 0;
     B.player = null; B.playerDown = false; B.order = opts.order || 'charge'; B.touchAtk = false; B.touchBlock = false;
     B.keys = {}; B.mouse.down = false; B.mouse.rdown = false; B.joy.x = B.joy.y = 0;
     B._grid = null; B.reinfT = 0; B.geo = null;
@@ -117,17 +184,16 @@
     document.body.classList.add('in-battle');
     U.$('#battle').classList.remove('hidden');
 
-    // 展开部队
-    let allyList = expand(opts.allies, 0);
-    let enemyList = expand(opts.enemies, 1);
+    // 统计双方兵力（不逐人展开，支持数万乃至数百万大军）
     const leader = opts.enemyLeader ? mkUnit(1, opts.enemyLeader.key || 'guard', 0, 0, { name: opts.enemyLeader.name, hpMul: 2.0, atkMul: 1.25, leader: true }) : null;
     const allyLeaderKey = opts.allyLeader ? opts.allyLeader.key : null;
     const allyLead = allyLeaderKey ? mkUnit(0, allyLeaderKey, 0, 0, { name: opts.allyLeader.name, hpMul: 1.7, atkMul: 1.15, leader: true }) : null;
     const hasP = opts.player !== false ? 1 : 0;
 
+    const aC = troopCounts(opts.allies), eC = troopCounts(opts.enemies);
+    const bodyA = aC.total, bodyE = eC.total;
     // 参战规模：整场战斗总兵力不超过 2000（可用 opts.cap 限制小规模战斗）
     const LIMIT = Math.max(2, Math.min(MAXB, opts.cap || MAXB));
-    const bodyA = allyList.length, bodyE = enemyList.length;
     let keepA = bodyA, keepE = bodyE;
     const fixed = hasP + (allyLead ? 1 : 0) + (leader ? 1 : 0);
     const budget = Math.max(2, LIMIT - fixed);
@@ -135,12 +201,20 @@
       if (bodyA <= Math.floor(budget / 2)) { keepA = bodyA; keepE = Math.max(0, budget - bodyA); }
       else if (bodyE <= Math.floor(budget / 2)) { keepE = bodyE; keepA = Math.max(0, budget - bodyE); }
       else { keepA = Math.max(1, Math.round(budget * bodyA / (bodyA + bodyE))); keepE = Math.max(1, budget - keepA); }
-      if (keepA < bodyA) allyList = allyList.slice(0, keepA);
-      if (keepE < bodyE) enemyList = enemyList.slice(0, keepE);
     }
+    // 名额分配：按兵种比例抽取上场部队，其余先编后备队（最多 300），再余留营未接战
+    const remA = { counts: Object.assign({}, aC.counts), total: bodyA };
+    const remE = { counts: Object.assign({}, eC.counts), total: bodyE };
+    let allyList = drawForce(remA.counts, keepA); deductForce(remA, allyList);
+    let enemyList = drawForce(remE.counts, keepE); deductForce(remE, enemyList);
+    B.reserve[0] = drawReserve(remA, Math.min(300, remA.total));
+    B.reserve[1] = drawReserve(remE, Math.min(300, remE.total));
+    B.overflow[0] = remainingToOverflow(remA);
+    B.overflow[1] = remainingToOverflow(remE);
 
     B.startN[0] = allyList.length + hasP + (allyLead ? 1 : 0);
     B.startN[1] = enemyList.length + (leader ? 1 : 0);
+    B.fieldCap = { 0: keepA + hasP + (allyLead ? 1 : 0), 1: Math.max(1, keepE) };
     B.totalN = B.startN[0] + B.startN[1];
     // 规模缩放：兵多则小人、简化绘制、拉远视野
     B.unitScale = B.totalN > 1400 ? 0.56 : B.totalN > 800 ? 0.62 : B.totalN > 420 ? 0.7 : B.totalN > 220 ? 0.84 : 1;
@@ -210,14 +284,47 @@
   };
 
   function place(u, x, y) { u.x = x; u.y = y; }
-  function expand(troops, side) {
-    const out = [];
-    for (const k in troops || {}) { const n = Math.min(MAXB, troops[k] || 0); for (let i = 0; i < n; i++) out.push({ k }); }
-    // 打乱顺序（弓手混编）
-    for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; }
+  function troopCounts(troops) {
+    const counts = {}; let total = 0;
+    for (const k in (troops || {})) { const n = Math.max(0, Math.floor(+troops[k] || 0)); if (n > 0) { counts[k] = (counts[k] || 0) + n; total += n; } }
+    return { counts, total };
+  }
+  // 按比例从兵力池抽取 need 人上场（保持兵种混编），返回 {k} 列表
+  function drawForce(counts, need) {
+    const keys = Object.keys(counts), list = [];
+    if (!keys.length || need <= 0) return list;
+    let total = 0; for (const k of keys) total += counts[k];
+    if (need >= total) {
+      for (const k of keys) for (let i = 0; i < counts[k]; i++) list.push({ k });
+      return list;
+    }
+    const pool = {}, rem = []; let used = 0;
+    for (const k of keys) { const ex = counts[k] * need / total, n = Math.floor(ex); pool[k] = n; used += n; rem.push({ k, r: ex - n }); }
+    rem.sort((a, b) => b.r - a.r);
+    let left = need - used, i = 0;
+    while (left > 0 && i < rem.length * 4 + 40) { const it = rem[i % rem.length]; if (pool[it.k] < counts[it.k]) { pool[it.k]++; left--; } i++; }
+    for (const k of keys) { const m = Math.min(pool[k] || 0, counts[k]); for (let j = 0; j < m; j++) list.push({ k }); }
+    for (let j = list.length - 1; j > 0; j--) { const q = Math.floor(Math.random() * (j + 1)); const t = list[j]; list[j] = list[q]; list[q] = t; }
+    return list;
+  }
+  function deductForce(state, list) {
+    for (const it of list) { const k = it.k || it; if (state.counts[k] > 0) { state.counts[k]--; state.total--; } }
+  }
+  function drawReserve(state, need) {
+    const out = [], keys = Object.keys(state.counts);
+    if (!keys.length) return out;
+    while (out.length < need) {
+      let any = false;
+      for (const k of keys) { if (state.counts[k] > 0 && out.length < need) { out.push(k); state.counts[k]--; state.total--; any = true; } }
+      if (!any) break;
+    }
     return out;
   }
-
+  function remainingToOverflow(state) {
+    const ov = {};
+    for (const k in state.counts) if (state.counts[k] > 0) ov[k] = state.counts[k];
+    return ov;
+  }
   function mkUnit(side, key, x, y, o) {
     o = o || {};
     const d = TYPES[key] || TYPES.militia; const isP = key === 'player';
@@ -267,7 +374,7 @@
       const m = Math.hypot(mx, my); const blocking = B.mouse.rdown || B.keys['shift'] || B.touchBlock;
       p.blocking = blocking;
       if (m > 0.08) {
-        const sp = p.spd * (blocking ? 0.5 : 1) * dt * Math.min(1, m);
+        const sp = p.spd * (blocking ? 0.5 : 1) * terrainAt(p.x, p.y).d.spd * dt * Math.min(1, m);
         tryMove(p, p.x + mx / m * sp, p.y + my / m * sp);
         if (m > 0.3 && !B.mouse.aiming) p.face = Math.atan2(my, mx);
       }
@@ -277,6 +384,11 @@
       }
       if (B.touchAtk) { const t = nearestEnemy(p, 9999); if (t) p.face = Math.atan2(t.y - p.y, t.x - p.x); }
       p.moving = m > 0.08;
+      const tp = terrainAt(p.x, p.y);
+      if (tp.k !== B._terKey) {
+        B._terKey = tp.k;
+        if (tp.k !== 'plain' && tp.k !== 'paved' && B.t - (B._terMsgT || 0) > 4) { B._terMsgT = B.t; showMsg('地形：' + tp.name + ' — ' + tp.d.desc); }
+      }
     }
     // 单位
     buildGrid();
@@ -442,7 +554,7 @@
     const d = Math.hypot(t.x - u.x, t.y - u.y);
     if (isRanged) {
       if (d < 90) { // 后退
-        const ang = Math.atan2(u.y - t.y, u.x - t.x); tryMove(u, u.x + Math.cos(ang) * u.spd * 0.8 * dt, u.y + Math.sin(ang) * u.spd * 0.8 * dt); u.face = ang + Math.PI; u.moving = true;
+        const ang = Math.atan2(u.y - t.y, u.x - t.x); const trb = terrainAt(u.x, u.y).d.spd; tryMove(u, u.x + Math.cos(ang) * u.spd * 0.8 * trb * dt, u.y + Math.sin(ang) * u.spd * 0.8 * trb * dt); u.face = ang + Math.PI; u.moving = true;
       } else if (d > u.range - 10) { moveTo(u, t.x, t.y, dt, 1); u.moving = true; }
       else { u.moving = false; u.face = Math.atan2(t.y - u.y, t.x - u.x); if (u.cdT <= 0 && !u.atkT) startAttack(u, t); }
     } else {
@@ -457,7 +569,7 @@
         }
         moveTo(u, t.x, t.y, dt, u.type === 'cav' || u.type === 'heavycav' ? 1.18 : 1); u.moving = true;
         // 冲锋：远距离且冷却好
-        if ((u.type === 'cav' || u.type === 'heavycav') && d > 120 && u.chargeReady) { u.chargeT = 1.4; u.chargeReady = false; }
+        if ((u.type === 'cav' || u.type === 'heavycav') && d > 120 && u.chargeReady && !terrainAt(u.x, u.y).d.noCharge) { u.chargeT = 1.4; u.chargeReady = false; }
       } else {
         u.moving = false; u.face = Math.atan2(t.y - u.y, t.x - u.x);
         if (u.cdT <= 0 && !u.atkT) startAttack(u, t);
@@ -485,9 +597,10 @@
   }
   function moveTo(u, tx, ty, dt, mul) {
     const dx = tx - u.x, dy = ty - u.y, d = Math.hypot(dx, dy); if (d < 1) return;
-    let sp = u.spd * (mul || 1);
+    const tr = terrainAt(u.x, u.y).d;
+    let sp = u.spd * (mul || 1) * tr.spd;
+    if (u.type === 'cav' || u.type === 'heavycav') sp *= tr.cav;
     if (u.chargeT > 0) sp *= 1.45;
-    if (u.type === 'inf' || u.type === 'guard') sp *= 1.0;
     tryMove(u, u.x + dx / d * sp * dt, u.y + dy / d * sp * dt);
     u.face = Math.atan2(dy, dx); u.walk += dt * 9;
   }
@@ -495,6 +608,13 @@
 
   function dmgTo(att, def, mult) {
     let dmg = att.atk * (0.86 + Math.random() * 0.28) * (mult || 1);
+    // 地形修正：受击方所处地形减伤/易伤；攻方所处地形影响攻击与弓弩
+    if (def && typeof def.x === 'number' && typeof def.y === 'number') dmg *= terrainAt(def.x, def.y).d.take;
+    if (att && typeof att.x === 'number' && typeof att.y === 'number') {
+      const atr = terrainAt(att.x, att.y).d;
+      dmg *= atr.atk;
+      if (att.type === 'archer' || att.type === 'crossbow') dmg *= atr.rng;
+    }
     // 兵种克制
     if (att.type === 'spear' && (def.type === 'cav' || def.type === 'heavycav')) dmg *= 1.75;
     if (att.type === 'crossbow' && def.def >= 6) dmg *= 1.35;
@@ -509,7 +629,12 @@
     if (dist > u.range + 34) { return; }
     let mult = 1;
     if (u.isPlayer) mult *= 1 + (u.swingCrit || 0);
-    if (u.chargeT > 0 && (u.type === 'cav' || u.type === 'heavycav')) { mult *= u.type === 'heavycav' ? 1.85 : 1.55; u.chargeT = 0; spawnRing(t.x, t.y, '#f0c27a'); }
+    if (u.chargeT > 0 && (u.type === 'cav' || u.type === 'heavycav')) {
+      const dtr = terrainAt(t.x, t.y).d;
+      if (dtr.noCharge) { mult *= 1.12; }
+      else { mult *= u.type === 'heavycav' ? 1.85 : 1.55; spawnRing(t.x, t.y, '#f0c27a'); }
+      u.chargeT = 0;
+    }
     if (u.type === 'guard') mult *= 1.1;
     const dmg = dmgTo(u, t, mult);
     damageUnit(t, dmg, u);
@@ -538,7 +663,7 @@
       const step = a.sp * dt;
       if (d <= step || a.t >= a.life + 0.5) {
         if (a.target && a.target.alive && Math.hypot(a.target.x - a.x, a.target.y - 14 - a.y) < 26) {
-          const dmg = dmgTo({ atk: a.from.atk, type: a.from.type }, a.target, 1) * 0.95;
+          const dmg = dmgTo({ atk: a.from.atk, type: a.from.type, x: a.from.x, y: a.from.y }, a.target, 1) * 0.95;
           damageUnit(a.target, dmg, a.from);
         }
         spawnSpark(a.x, a.y, '#e8dcc0'); B.arrows.splice(i, 1); continue;
@@ -615,16 +740,15 @@
   }
   function reinforce() {
     if (B.t < 0.6) return;
-    if (!B.reserve[0].length && !B.reserve[1].length) return;
     if (B.t - (B.reinfT || 0) < 0.9) return;
     B.reinfT = B.t;
-    const F = B.field, geo = B.geo || fieldRects(B.opts.kind);
+    const geo = B.geo || fieldRects(B.opts.kind);
     for (const side of [0, 1]) {
       if (!B.reserve[side].length) continue;
       const alive = countSide(side);
-      const capSide = B.startN[side] + B.reserve[side].length;
-      if (alive > capSide * 0.7) continue;
-      const n = Math.min(B.reserve[side].length, Math.max(4, Math.min(capSide - alive, Math.ceil(capSide * 0.04))));
+      const capSide = Math.max(1, B.fieldCap[side] || B.startN[side]);
+      if (alive > capSide * 0.72) continue;
+      const n = Math.min(B.reserve[side].length, Math.max(4, Math.min(capSide - alive, Math.ceil(capSide * 0.05))));
       const r = geo[side].r, top = geo[side].frontTop;
       for (let i = 0; i < n; i++) {
         const key = B.reserve[side].shift();
@@ -635,6 +759,7 @@
       if (side === 0) showMsg('后备队投入战场！'); else showMsg('敌军援兵已至！');
     }
   }
+  function ovCount(side) { let n = 0; const ov = B.overflow[side] || {}; for (const k in ov) n += ov[k]; return n; }
 
   // ---------- 结束 ----------
   function endBattle(win, extra) {
@@ -648,14 +773,21 @@
     }
     for (const k of B.reserve[0]) result.troops[k] = (result.troops[k] || 0) + 1;
     for (const k of B.reserve[1]) result.enemies[k] = (result.enemies[k] || 0) + 1;
+    const ovA = B.overflow[0] || {}, ovB = B.overflow[1] || {};
     if (!win) {
-      // 败北：部分溃兵逃回
+      // 败北：接战士卒部分溃回，留营未接战的大军多数有序退走
       for (const k in result.troops) result.troops[k] = Math.floor(result.troops[k] * 0.35);
       if (!result.escape && B.player && B.player.alive) result.escape = Math.random() < 0.5;
-      if (result.retreat) { result.troops = {}; for (const k in (B.opts.allies || {})) result.troops[k] = Math.floor((B.opts.allies[k] || 0) * 0.85); result.escape = true; }
-    } else if (B.opts.kind === 'siege' || B.opts.kind === 'defend' || B.opts.kind === 'field' || B.opts.kind === 'bandit') {
-      // 胜利：伤兵部分归队
-      for (const k in result.troops) result.troops[k] = Math.round(result.troops[k] * 1.0);
+      if (result.retreat) {
+        result.troops = {}; for (const k in (B.opts.allies || {})) result.troops[k] = Math.floor((B.opts.allies[k] || 0) * 0.85); result.escape = true;
+      } else {
+        for (const k in ovA) if (ovA[k] > 0) result.troops[k] = (result.troops[k] || 0) + Math.floor(ovA[k] * 0.8);
+      }
+      for (const k in ovB) if (ovB[k] > 0) result.enemies[k] = (result.enemies[k] || 0) + ovB[k];
+    } else {
+      // 胜利：留营未接战的大军完好无损（战后一并归队）
+      for (const k in ovA) if (ovA[k] > 0) result.troops[k] = (result.troops[k] || 0) + ovA[k];
+      for (const k in ovB) if (ovB[k] > 0) result.enemies[k] = (result.enemies[k] || 0) + ovB[k];
     }
     document.body.classList.remove('in-battle', 'touch-battle');
     U.$('#battle').classList.add('hidden');
@@ -672,7 +804,7 @@
     return { x: (sx - B.cw / 2) / z + B.cam.x, y: (sy - B.ch / 2) / z + B.cam.y };
   }
   function updateHud() {
-    const a = countSide(0) + B.reserve[0].length, e = countSide(1) + B.reserve[1].length;
+    const a = countSide(0) + B.reserve[0].length + ovCount(0), e = countSide(1) + B.reserve[1].length + ovCount(1);
     const ae = U.$('#b-ally-n'), ee = U.$('#b-foe-n');
     if (ae) ae.textContent = '我军 ' + a + ' 人';
     if (ee) ee.textContent = '敌军 ' + e + ' 人';
@@ -680,6 +812,11 @@
     if (am) am.style.width = Math.max(0, Math.min(100, B.morale[0])) + '%';
     if (em) em.style.width = Math.max(0, Math.min(100, B.morale[1])) + '%';
     const cl = U.$('#b-clock'); if (cl) { const s = Math.floor(B.t); cl.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+    const te = U.$('#b-ter');
+    if (te) {
+      if (B.player && B.player.alive) { const tr = terrainAt(B.player.x, B.player.y); te.textContent = '地形 · ' + tr.name + '（' + tr.d.short + '）'; te.title = tr.d.desc; te.className = (tr.k === 'water' || tr.k === 'marsh') ? 'bad' : (tr.k === 'forest' || tr.k === 'hill') ? 'good' : ''; }
+      else te.textContent = '';
+    }
   }
 
   function makeGround(kind) {
@@ -695,9 +832,6 @@
       const px = -PAD + Math.random() * (F.w + PAD * 2), py = -PAD + Math.random() * (F.h + PAD * 2); x.fillStyle = Math.random() < 0.5 ? 'rgba(50,66,36,.35)' : 'rgba(150,160,90,.28)';
       x.fillRect(px, py, 2 + Math.random() * 2, 2 + Math.random() * 3);
     }
-    // 土径
-    x.strokeStyle = 'rgba(160,140,96,.38)'; x.lineWidth = 46; x.lineCap = 'round'; x.beginPath(); x.moveTo(F.w / 2, 0); x.bezierCurveTo(F.w / 2 - 60, F.h * 0.3, F.w / 2 + 60, F.h * 0.65, F.w / 2, F.h); x.stroke();
-    x.strokeStyle = 'rgba(190,170,120,.22)'; x.lineWidth = 22; x.stroke();
     // 石块
     for (let i = 0; i < Math.round(64 * AREA); i++) { const px = -PAD + Math.random() * (F.w + PAD * 2), py = -PAD + Math.random() * (F.h + PAD * 2), r = 3 + Math.random() * 6; x.fillStyle = 'rgba(90,88,76,.4)'; x.beginPath(); x.ellipse(px, py, r, r * 0.65, 0, 0, 7); x.fill(); }
     // 树丛（边界外）
@@ -706,14 +840,100 @@
       x.fillStyle = 'rgba(40,58,32,.55)'; x.beginPath(); x.ellipse(px, py, 22 + Math.random() * 20, 16 + Math.random() * 12, 0, 0, 7); x.fill();
       x.fillStyle = 'rgba(74,96,54,.5)'; x.beginPath(); x.ellipse(px - 4, py - 4, 14 + Math.random() * 10, 10 + Math.random() * 6, 0, 0, 7); x.fill();
     }
+    // 地形块（与 B.terrains 判定范围一致，依次叠画）
+    for (const f of (B.terrains || [])) drawTerrainPatch(x, f);
     x.restore();
-    if (kind === 'siege' || kind === 'defend') {
-      // 城内石板地
-      x.fillStyle = 'rgba(110,104,88,.5)'; x.fillRect(0, 0, F.w, WALL_Y);
-      for (let yy = 0; yy < WALL_Y; yy += 44) { x.strokeStyle = 'rgba(60,56,46,.25)'; x.beginPath(); x.moveTo(0, yy); x.lineTo(F.w, yy); x.stroke(); }
-      for (let yy = 0; yy < WALL_Y; yy += 44) { x.strokeStyle = 'rgba(60,56,46,.15)'; for (let xx = (yy / 44 % 2) * 40; xx < F.w; xx += 80) { x.beginPath(); x.moveTo(xx, yy); x.lineTo(xx, yy + 44); x.stroke(); } }
-    }
     return c;
+  }
+
+  // 绘制一块地形的视觉表现（世界坐标，已平移 PAD）
+  function drawTerrainPatch(x, f) {
+    if (f.t === 'paved') {
+      x.save(); x.beginPath(); x.rect(f.x, f.y, f.w, f.h); x.clip();
+      x.fillStyle = 'rgba(110,104,88,.55)'; x.fillRect(f.x, f.y, f.w, f.h);
+      for (let yy = 0; yy < f.h; yy += 44) { x.strokeStyle = 'rgba(60,56,46,.25)'; x.lineWidth = 1; x.beginPath(); x.moveTo(0, yy); x.lineTo(f.w, yy); x.stroke(); }
+      for (let yy = 0; yy < f.h; yy += 44) { x.strokeStyle = 'rgba(60,56,46,.15)'; x.lineWidth = 1; for (let xx = (yy / 44 % 2) * 40; xx < f.w; xx += 80) { x.beginPath(); x.moveTo(xx, yy); x.lineTo(xx, yy + 44); x.stroke(); } }
+      x.restore();
+    } else if (f.t === 'road') {
+      const xx = f.x, yy = f.y, ww = f.w, hh = f.h;
+      if (f.br) {
+        // 桥：石桥/木桥
+        const stone = /石桥/.test(f.label || '');
+        x.fillStyle = 'rgba(16,24,24,.38)'; x.fillRect(xx - 5, yy - 4, ww + 10, hh + 10);
+        x.fillStyle = stone ? '#a9a08c' : '#8f7049'; x.fillRect(xx, yy, ww, hh);
+        x.strokeStyle = stone ? 'rgba(70,64,52,.45)' : 'rgba(58,40,22,.5)'; x.lineWidth = 1.1;
+        if (ww >= hh) { for (let px = xx + 8; px < xx + ww - 2; px += 15) { x.beginPath(); x.moveTo(px, yy + 3); x.lineTo(px, yy + hh - 3); x.stroke(); } }
+        else { for (let py = yy + 8; py < yy + hh - 2; py += 15) { x.beginPath(); x.moveTo(xx + 3, py); x.lineTo(xx + ww - 3, py); x.stroke(); } }
+        x.strokeStyle = stone ? '#d6cdb4' : '#caa97a'; x.lineWidth = 3.2;
+        if (ww >= hh) { x.beginPath(); x.moveTo(xx, yy + 4); x.lineTo(xx + ww, yy + 4); x.moveTo(xx, yy + hh - 4); x.lineTo(xx + ww, yy + hh - 4); x.stroke(); }
+        else { x.beginPath(); x.moveTo(xx + 4, yy); x.lineTo(xx + 4, yy + hh); x.moveTo(xx + ww - 4, yy); x.lineTo(xx + ww - 4, yy + hh); x.stroke(); }
+      } else {
+        x.fillStyle = 'rgba(178,152,104,.36)'; x.fillRect(xx, yy, ww, hh);
+        x.strokeStyle = 'rgba(112,90,56,.34)'; x.lineWidth = 1.3;
+        if (ww > hh) { for (const q of [0.3, 0.7]) { x.beginPath(); x.moveTo(xx + 4, yy + hh * q); x.lineTo(xx + ww - 4, yy + hh * q); x.stroke(); } }
+        else { for (const q of [0.3, 0.7]) { x.beginPath(); x.moveTo(xx + ww * q, yy + 4); x.lineTo(xx + ww * q, yy + hh - 4); x.stroke(); } }
+        x.strokeStyle = 'rgba(206,184,134,.3)'; x.lineWidth = 1.2; x.strokeRect(xx + 0.5, yy + 0.5, ww - 1, hh - 1);
+      }
+    } else if (f.t === 'hill') {
+      const rx = f.r, ry = f.ry || f.r;
+      x.save();
+      const hg = x.createRadialGradient(f.x - rx * 0.15, f.y - ry * 0.28, rx * 0.04, f.x, f.y, rx);
+      hg.addColorStop(0, 'rgba(176,182,112,.92)'); hg.addColorStop(0.5, 'rgba(132,146,86,.78)'); hg.addColorStop(1, 'rgba(92,108,64,0)');
+      x.fillStyle = hg; x.beginPath(); x.ellipse(f.x, f.y, rx, ry, 0, 0, 7); x.fill();
+      // 等高线
+      for (const k of [0.84, 0.64, 0.44, 0.25]) {
+        x.strokeStyle = 'rgba(62,78,42,' + (0.32 - k * 0.22) + ')'; x.lineWidth = 1.5;
+        x.beginPath(); x.ellipse(f.x + (0.28 - k) * 10, f.y - (0.28 - k) * 8, rx * k, ry * k, 0, 0, 7); x.stroke();
+      }
+      // 山头高光与山石
+      x.fillStyle = 'rgba(206,208,138,.32)'; x.beginPath(); x.ellipse(f.x - rx * 0.06, f.y - ry * 0.14, rx * 0.2, ry * 0.17, 0, 0, 7); x.fill();
+      for (let i = 0; i < 4; i++) { const a = i * 1.7 + 0.4, d = 0.3 + (i % 2) * 0.28; x.fillStyle = 'rgba(90,84,68,.35)'; x.beginPath(); x.ellipse(f.x + Math.cos(a) * rx * d, f.y + Math.sin(a) * ry * d, 5 + i * 1.6, 3.4 + i, 0.3, 0, 7); x.fill(); }
+      x.restore();
+    } else if (f.t === 'forest') {
+      const rx = f.r, ry = f.ry || f.r;
+      x.save();
+      x.fillStyle = 'rgba(40,58,32,.44)'; x.beginPath(); x.ellipse(f.x, f.y, rx * 0.98, ry * 0.95, 0, 0, 7); x.fill();
+      const n = Math.round(rx * ry / 480) + 18;
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * 7, d = Math.sqrt(Math.random());
+        const px = f.x + Math.cos(a) * d * rx * 0.92, py = f.y + Math.sin(a) * d * ry * 0.86;
+        const sc = 0.82 + Math.random() * 0.55;
+        x.fillStyle = 'rgba(52,40,26,.85)'; x.fillRect(px - 1.6, py - 4, 3.2, 9);
+        x.fillStyle = 'rgba(32,54,28,.92)'; x.beginPath(); x.arc(px, py - 8, 9 * sc, 0, 7); x.fill();
+        x.fillStyle = 'rgba(56,88,44,.92)'; x.beginPath(); x.arc(px - 3 * sc, py - 11 * sc, 6.2 * sc, 0, 7); x.fill();
+        x.fillStyle = 'rgba(96,126,64,.55)'; x.beginPath(); x.arc(px - 4 * sc, py - 13 * sc, 3.2 * sc, 0, 7); x.fill();
+      }
+      x.restore();
+    } else if (f.t === 'marsh') {
+      const rx = f.r, ry = f.ry || f.r;
+      x.save();
+      x.fillStyle = 'rgba(88,84,58,.55)'; x.beginPath(); x.ellipse(f.x, f.y, rx, ry, 0, 0, 7); x.fill();
+      x.fillStyle = 'rgba(92,128,122,.62)';
+      for (let i = 0; i < 4; i++) { const a = Math.random() * 7, d = Math.sqrt(Math.random()) * 0.55; x.beginPath(); x.ellipse(f.x + Math.cos(a) * rx * d, f.y + Math.sin(a) * ry * d, rx * (0.16 + Math.random() * 0.14), ry * (0.16 + Math.random() * 0.12), 0, 0, 7); x.fill(); }
+      x.strokeStyle = 'rgba(60,80,44,.7)'; x.lineWidth = 1.2;
+      for (let i = 0; i < 28; i++) { const a = Math.random() * 7, d = Math.sqrt(Math.random()); const px = f.x + Math.cos(a) * rx * 0.9 * d, py = f.y + Math.sin(a) * ry * 0.85 * d; x.beginPath(); x.moveTo(px, py); x.lineTo(px + (Math.random() - 0.5) * 4, py - 5 - Math.random() * 5); x.stroke(); }
+      x.restore();
+    } else if (f.t === 'water') {
+      const xx = f.x, yy = f.y, ww = f.w, hh = f.h, wave = hh > 64;
+      x.save();
+      x.beginPath();
+      x.moveTo(xx, yy + 8);
+      for (let px = xx; px <= xx + ww; px += 36) x.lineTo(px, yy + (wave ? Math.sin(px * 0.021) * 6 : 0));
+      x.lineTo(xx + ww, yy + hh - 8);
+      for (let px = xx + ww; px >= xx; px -= 36) x.lineTo(px, yy + hh + (wave ? Math.sin(px * 0.017 + 1.1) * 6 : 0));
+      x.lineTo(xx, yy + 8); x.closePath();
+      const wg = x.createLinearGradient(0, yy - 6, 0, yy + hh + 8);
+      wg.addColorStop(0, 'rgba(82,124,126,.94)'); wg.addColorStop(0.5, 'rgba(104,150,146,.94)'); wg.addColorStop(1, 'rgba(72,114,116,.96)');
+      x.fillStyle = wg; x.fill();
+      x.strokeStyle = 'rgba(40,64,56,.6)'; x.lineWidth = 2.2; x.stroke();
+      x.clip();
+      x.strokeStyle = 'rgba(232,246,240,.32)'; x.lineWidth = 1.3;
+      for (let i = 0; i < Math.round(ww / 36); i++) {
+        const px = xx + Math.random() * ww, py = yy + 9 + Math.random() * (hh - 18), l = 14 + Math.random() * 18;
+        x.beginPath(); x.moveTo(px, py); x.quadraticCurveTo(px + l / 2, py - 3, px + l, py); x.stroke();
+      }
+      x.restore();
+    }
   }
 
   B.draw = function () {
