@@ -23,6 +23,7 @@
     return S.diplo[k];
   }
   const isWar = (a, b) => a !== b && dip(a, b).status === 'war';
+  const isMySite = s => { const p = P(); return !!s && (s.owner === p.faction || s.lordId === 'player'); };
 
   function effOf(facId) {
     const S = DT.S, out = {};
@@ -1203,7 +1204,7 @@
         p.status = 'siege';
         DT.chronicle('【兵戈】' + F(p.faction).name + '军兵临 ' + s.name + ' 城下', 'war');
         if (s.owner === P().faction || s.lordId === 'player') DT.tip('敌军兵临 ' + s.name + ' 城下！', 'bad');
-        if (P().at === s.id && (s.owner === P().faction || s.owner === 'player')) { S.paused = true; S.flags.underSiege = s.id; }
+        if (P().at === s.id && isMySite(s) && (s.owner === P().faction || s.owner === 'player')) { S.paused = true; S.flags.underSiege = s.id; }
       } else p.goal = null;
     }
   }
@@ -1227,14 +1228,20 @@
       const f = F(q.faction); if (!f) continue;
       const wars = warTargets(q.faction);
       if (wars.length) {
-        if (!q.goal || q.goal.type !== 'attack' || !S.sites[q.goal.site] || S.sites[q.goal.site].owner === q.faction) {
-          if (chance(0.45)) {
-            const tg = pickTargetSite(q.faction, wars, q);
-            if (tg) { q.goal = { type: 'attack', site: tg.id }; q.tx = tg.x + rnd(-8, 8); q.ty = tg.y + rnd(-8, 8); }
+        const resting = q.retreatUntil && S.dayAbs < q.retreatUntil;
+        if (resting) {
+          // 新败之师退守本城，休整期间不再出击
+          if (q.goal && q.goal.type === 'home' && q.tx == null && chance(0.4)) { const h = S.sites[q.home] || S.sites[f.capital]; if (h && Math.hypot(q.x - h.x, q.y - h.y) > 46) { q.tx = h.x + rnd(-14, 14); q.ty = h.y + rnd(-14, 14); } }
+        } else {
+          if (!q.goal || q.goal.type !== 'attack' || !S.sites[q.goal.site] || S.sites[q.goal.site].owner === q.faction) {
+            if (chance(0.45)) {
+              const tg = pickTargetSite(q.faction, wars, q);
+              if (tg) { q.goal = { type: 'attack', site: tg.id }; q.tx = tg.x + rnd(-8, 8); q.ty = tg.y + rnd(-8, 8); }
+            }
           }
+          // 守城救援
+          for (const s of Object.values(S.sites)) if (s.siege && s.owner === q.faction && q.status !== 'siege' && chance(0.3) && s.id !== (q.goal && q.goal.site)) { q.goal = { type: 'attack', site: s.id }; q.tx = s.x; q.ty = s.y; }
         }
-        // 守城救援
-        for (const s of Object.values(S.sites)) if (s.siege && s.owner === q.faction && q.status !== 'siege' && chance(0.3) && s.id !== (q.goal && q.goal.site)) { q.goal = { type: 'attack', site: s.id }; q.tx = s.x; q.ty = s.y; }
       } else if (!q.goal || q.goal.type === 'attack') {
         q.goal = { type: 'home' };
         const h = S.sites[q.home] || S.sites[f.capital];
@@ -1286,6 +1293,7 @@
   function softenTroops(t, frac) { for (const k in t) { const n = Math.round((t[k] || 0) * frac); t[k] = Math.max(0, t[k] - n); if (t[k] === 0) delete t[k]; } }
   function respawnParty(q) {
     const S = DT.S, f = F(q.faction);
+    q.status = 'idle';
     if (q.kind === 'bandit') { q.troops = { militia: ri(40, 70), archer: ri(10, 24) }; const h = S.sites[q.home] || S.sites.heifeng; q.x = h.x + rnd(-10, 10); q.y = h.y + rnd(-10, 10); q.dead = false; return; }
     if (!f) { q.dead = true; return; }
     const cap = S.sites[f.capital] || S.sites.luoyang; q.troops = { militia: 100, spear: 50, archer: 50, cavalry: 30 }; q.x = cap.x; q.y = cap.y; q.dead = false; q.home = cap.id; q.respawn = 0;
@@ -1308,15 +1316,25 @@
     const cities = Object.values(S.sites).filter(s => ['capital', 'zhou', 'jun'].includes(s.type) && (s.owner === q.faction || dip(q.faction, s.owner).status !== 'war') && Math.hypot(s.x - q.x, s.y - q.y) < 600);
     if (cities.length) { const c = pickRand(cities); q.goal = { type: 'trade', site: c.id }; q.tx = c.x; q.ty = c.y; }
   }
+  // 解围/守城得胜后：围城之师退兵回本城休整（10 日内不再犯）
+  function retreatParty(q) {
+    const S = DT.S; if (!q || q.dead) return;
+    q.status = 'idle'; q.goal = { type: 'home' }; q.retreatUntil = S.dayAbs + 10;
+    const f = F(q.faction);
+    const h = S.sites[q.home] || S.sites[(f && f.capital) || 'luoyang'] || S.sites.luoyang;
+    if (h) { q.tx = h.x + rnd(-14, 14); q.ty = h.y + rnd(-14, 14); } else { q.tx = q.ty = null; }
+  }
+
   function resolveSieges() {
     const S = DT.S, p = P();
     for (const sid in S.sites) {
       const s = S.sites[sid], sg = s.siege; if (!sg) continue;
       const party = S.parties.find(q => q.id === sg.partyId);
-      if (!party || party.dead || totalTroops(party.troops) < 10) { s.siege = null; continue; }
-      // 守方有玩家驻防 → 等待玩家决策（不自动结算）
-      if (p.at === sid && (s.owner === p.faction) && !isWar(p.faction, s.owner)) { sg.playerDefend = true; continue; }
-      if (isWar(s.owner, sg.by) === false) { s.siege = null; continue; }
+      const drop = () => { s.siege = null; if (party && party.status === 'siege') party.status = 'idle'; };
+      if (!party || party.dead || totalTroops(party.troops) < 10) { drop(); continue; }
+      // 守方有玩家驻防 → 等待玩家亲征（不自动结算；玩家离城后照常结算）
+      if (p.at === sid && isMySite(s)) { sg.playerDefend = true; continue; }
+      if (isWar(s.owner, sg.by) === false) { drop(); continue; }
       const atk = power(party.troops), def = garrisonPower(s);
       if (atk > def * 1.1) {
         sg.days += 1 + (atk > def * 2 ? 0.5 : 0);
@@ -1324,7 +1342,7 @@
         if (sg.days > 2) softenTroops(s.garrison, 0.06);
         if (sg.days >= sg.need) captureSite(sid, sg.by, party);
       } else {
-        if (chance(0.5)) { softenTroops(party.troops, 0.12); if (totalTroops(party.troops) < 10) { party.dead = true; party.respawn = 18; s.siege = null; DT.chronicle('【解围】' + s.name + '守军奋击，' + F(sg.by).name + '军溃退', 'war'); } }
+        if (chance(0.5)) { softenTroops(party.troops, 0.12); if (totalTroops(party.troops) < 10) { party.dead = true; party.respawn = 18; drop(); DT.chronicle('【解围】' + s.name + '守军奋击，' + F(sg.by).name + '军溃退', 'war'); } }
         else sg.days += 0.3;
       }
     }
@@ -1366,7 +1384,7 @@
       if (q) {
         q.troops = res.enemies || {};
         if (totalTroops(q.troops) < 4) {
-          q.dead = true; q.troops = {}; q.tx = null; q.ty = null; q.goal = null;
+          q.dead = true; q.troops = {}; q.tx = null; q.ty = null; q.goal = null; q.status = 'idle';
           q.respawn = q.kind === 'bandit' ? ri(10, 16) : q.kind === 'caravan' ? 30 : ri(8, 18);
           if (q.kind !== 'bandit' && q.kind !== 'caravan' && ctx.leaderId) { /* 领主败走 */ }
         } else if (!win) { q.goal = null; }
@@ -1382,6 +1400,24 @@
       return { msg: win ? '比武夺魁' : '比武落败' };
     }
     if (win) {
+      // 击败围城之师 / 守城成功 → 解除我方城池之围，并令残敌退兵休整
+      let lifted = false;
+      if (ctx.partyId) {
+        const q = S.parties.find(x => x.id === ctx.partyId);
+        if (ctx.kind !== 'defend') {
+          for (const sid2 in S.sites) {
+            const s2 = S.sites[sid2], sg2 = s2.siege;
+            if (sg2 && sg2.partyId === ctx.partyId && isMySite(s2)) {
+              s2.siege = null; lifted = true;
+              DT.tip('围城已解：' + s2.name + ' 转危为安！', 'gold');
+              DT.chronicle('【解围】' + p.name + ' 于 ' + s2.name + ' 城下击退 ' + ((F(q ? q.faction : '') || {}).name || '敌军') + '，围城遂解', 'war');
+            }
+          }
+        }
+        if (lifted) { p.renown += 8; p.merit += 4; }
+        if ((lifted || ctx.kind === 'defend') && q && !q.dead) { softenTroops(q.troops, 0.12); retreatParty(q); }
+      }
+      ctx._lifted = lifted;
       const loot = res.loot != null ? res.loot : Math.round(25 + power(ctx.enemyTroops || {}) * 0.5 + rnd(0, 30));
       p.money += loot; p.renown += ctx.renown || 4; p.merit += ctx.merit || 2; p.morale = clamp(p.morale + 8, 0, 100);
       p.xp += ctx.xp || Math.round(30 + power(ctx.enemyTroops || {}) * 1.3);
@@ -1405,12 +1441,18 @@
       if (ctx.kind === 'raid') {
         const s = S.sites[ctx.siteId]; if (s) { p.money += 60; s.wealth = Math.max(8, s.wealth - 22); s.security = Math.max(8, s.security - 18); p.renown = Math.max(0, p.renown - 4); if (s.owner && s.owner !== 'zei') dip(p.faction, s.owner).rel = clamp(dip(p.faction, s.owner).rel - 15, -100, 100); DT.chronicle('【劫掠】' + p.name + ' 掠 ' + s.name, 'war'); }
       }
-      return { msg: '大捷！缴获 ' + loot + ' 两' };
+      return { msg: '大捷！缴获 ' + loot + ' 两' + (lifted ? ' · 围城已解' : '') };
     } else {
       p.renown = Math.max(0, p.renown - 3); p.morale = Math.max(0, p.morale - 16);
       p.money = Math.round(p.money * 0.55);
       softenTroops(p.troops, 0.2); // 溃散者
-      if (ctx.kind === 'defend' && ctx.siteId && ctx.siteId) { const s = S.sites[ctx.siteId]; if (s) { s.siege = null; captureIfPlayerLost(s, ctx); } }
+      if (ctx.kind === 'defend' && ctx.siteId && ctx.siteId) {
+        const s = S.sites[ctx.siteId];
+        if (s) {
+          s.siege = null; captureIfPlayerLost(s, ctx);
+          if (ctx.partyId) { const qd = S.parties.find(x => x.id === ctx.partyId); if (qd) { qd.status = 'idle'; qd.goal = null; qd.tx = qd.x; qd.ty = qd.y; } }
+        }
+      }
       if (res.escape) {
         const home = nearestOwnSite(); if (home) { p.x = home.x; p.y = home.y; p.at = home.id; }
         p.tx = p.ty = null; p.xp += 10;
@@ -1589,7 +1631,7 @@
     genQuestOffer, acceptQuest, finishQuest, questDaily,
     onBattleEnd, levelUpCheck, spendAttr, spendSkill,
     prisonerOptions, disposePrisoner, ransomOf, recruitPool,
-    captureSite, nearSiteName, softenTroops, healTroops, desert, isWarAny: isWar,
+    captureSite, nearSiteName, softenTroops, healTroops, desert, isWarAny: isWar, isMySite, retreatParty,
     playerIsEmperor, findHostage, addHostage, pickVacantXian, success: succession,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

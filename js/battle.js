@@ -258,13 +258,15 @@
       const s = formationSlot(i, enemyList.length, geo[1]);
       B.units.push(mkUnit(1, key, s.x, s.y, {})); enemySpawned++;
     }
-    // 守城弓手可站墙上（随守军规模增加）
-    if (B.wall && opts.kind === 'siege') {
-      const wallN = Math.min(26, Math.max(6, Math.round(B.startN[1] * 0.06)));
+    // 守城方弓手站墙（攻城时守军，守城时玩家一方）
+    if (B.wall) {
+      const dSide = opts.kind === 'defend' ? 0 : 1;
+      const dN = dSide === 0 ? B.startN[0] : B.startN[1];
+      const wallN = Math.min(26, Math.max(6, Math.round(dN * 0.06)));
       let placed = 0;
       for (const u of B.units) {
         if (placed >= wallN) break;
-        if (u.side === 1 && (u.type === 'archer' || u.type === 'crossbow')) {
+        if (u.side === dSide && (u.type === 'archer' || u.type === 'crossbow')) {
           u.x = B.wall.x0 + 40 + (placed + 0.5) * ((B.wall.x1 - B.wall.x0 - 80) / wallN); u.y = B.wall.y - 14; placed++;
         }
       }

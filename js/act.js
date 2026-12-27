@@ -507,10 +507,23 @@
     const dist = Math.round(Math.hypot(p.x - s.x, p.y - s.y));
     const here = p.at === s.id && dist < 34;
     const owner = st.factions[s.owner];
+    const mine = sim.isMySite(s);
+    const sg = s.siege;
+    let sq = '';
+    if (sg) {
+      const q = st.parties.find(x => x.id === sg.partyId);
+      const foe = (st.factions[sg.by] || {}).name || '敌军';
+      sq = '<div class="quote c-red" style="margin-top:8px">⚔ <b>' + esc(foe) + '</b> 正围困此城（第 ' + Math.floor(sg.days || 0) + ' 日' + (q ? ' · 围城之兵 ' + sim.totalTroops(q.troops) + ' 人' : '') + '）' +
+        (mine ? (here ? '——可开城迎战，依托城墙御敌。' : '——速往城下，可于城外驰援解围！') : '') + '</div>';
+    }
     const body = '<div class="card"><div class="lead">' + esc(s.desc) + '</div><div class="tiny muted" style="margin-top:4px">' + esc((D.PROVINCES[s.prov] || {}).name || '') + ' · ' + esc(({ capital: '京师', zhou: '州城', jun: '郡城', xian: '县城', cun: '村庄', guan: '关隘', gang: '港口', du: '渡口', wai: '王庭', zhai: '匪寨' }[s.type] || '')) + ' · ' + (owner ? esc(owner.name) : '无主') + '</div>' +
-      '<div class="grid g3" style="margin-top:6px"><div class="tiny">人口 <b>' + s.pop + '千</b></div><div class="tiny">守军 <b>' + sim.totalTroops(s.garrison) + '</b></div><div class="tiny">与我相距 <b>' + dist + ' 里</b></div></div>' + (here ? '<div class="tag jade" style="margin-top:4px">你正在此地</div>' : '') + '</div>';
+      '<div class="grid g3" style="margin-top:6px"><div class="tiny">人口 <b>' + s.pop + '千</b></div><div class="tiny">守军 <b>' + sim.totalTroops(s.garrison) + '</b></div><div class="tiny">与我相距 <b>' + dist + ' 里</b></div></div>' + (here ? '<div class="tag jade" style="margin-top:4px">你正在此地</div>' : '') + sq + '</div>';
     const acts = [{ label: '关闭', cls: 'ghost' }];
-    if (!here) acts.push({ label: '前往（约 ' + Math.max(1, Math.round(dist / Math.max(1, sim.playerSpeed()))) + ' 日）', cls: 'ghost', fn: () => A.travelTo({ sid: s.id }) });
+    if (mine && sg) {
+      if (here) acts.unshift({ label: '开城迎战（守城战）', cls: 'primary', fn: () => A.defendSite({ sid: s.id }) });
+      else if (dist <= 80) acts.unshift({ label: '驰援解围（城外野战）', cls: 'primary', fn: () => A.rescueSite({ sid: s.id }) });
+    }
+    if (!here) acts.push({ label: (mine && sg ? '火速驰援（约 ' : '前往（约 ') + Math.max(1, Math.round(dist / Math.max(1, sim.playerSpeed()))) + ' 日）', cls: 'ghost', fn: () => A.travelTo({ sid: s.id }) });
     acts.push({ label: here ? '入城 / 进寨' : '远程查看', cls: 'primary', fn: () => { UI.openPanel('site', s.id, 'market'); } });
     UI.modal({ title: s.name + (owner ? ' · ' + owner.short : ''), body, acts });
   }
@@ -617,18 +630,72 @@
     });
   }
 
-  function launchPartyBattle(q, kind) {
+  function launchPartyBattle(q, kind, extra) {
+    extra = extra || {};
     const p = P(), st = S();
     const ldr = partyLeader(q);
     let ekey = eliteKey(q.troops);
     const enemyLeader = ldr ? { key: ekey, name: ldr.name } : (q.kind === 'bandit' ? { key: ekey, name: q.name + '头目' } : null);
-    const ctx = { kind, partyId: q.id, enemyFaction: q.faction, leaderId: q.leaderId || null, renown: kind === 'bandit' ? 5 : 8, merit: kind === 'bandit' ? 4 : 5, captives: [] };
-    if (kind !== 'bandit' && ldr) ctx.captives.push(ldr.id);
+    const ctx = Object.assign({ kind, partyId: q.id, enemyFaction: q.faction, leaderId: q.leaderId || null, renown: kind === 'bandit' ? 5 : 8, merit: kind === 'bandit' ? 4 : 5, captives: [] }, extra);
+    if (kind !== 'bandit' && ldr && !ctx.captives.length) ctx.captives.push(ldr.id);
     doBattle({
-      kind, title: kind === 'bandit' ? '剿匪' : '野战', enemies: q.troops, enemyLeader, ctx,
-      msg: q.name + ' 就在眼前，列阵迎敌！',
+      kind, title: extra.title || (kind === 'bandit' ? '剿匪' : '野战'), enemies: q.troops, enemyLeader, ctx,
+      msg: extra.msg || (q.name + ' 就在眼前，列阵迎敌！'),
     });
   }
+
+  // =========================================================
+  // 围城：守城战 / 驰援解围
+  // =========================================================
+  // 守城：敌军围城时，玩家身在城中，依托城墙开城迎战
+  A.defendSite = function (ds) {
+    const st = S(), p = P(), s = st.sites[ds.sid || UI.panelArg];
+    if (!s || !s.siege) return toast('此城并无围困', 'info');
+    if (!sim.isMySite(s)) return toast('并非我方城池', 'bad');
+    if (!(p.at === s.id && Math.hypot(p.x - s.x, p.y - s.y) < 40)) return toast('须身在城中方可守城', 'bad');
+    const sg = s.siege, q = st.parties.find(x => x.id === sg.partyId);
+    if (!q || q.dead || !sim.totalTroops(q.troops)) { s.siege = null; toast('围城之敌已退', 'good'); refresh(); return; }
+    const ldr = partyLeader(q);
+    const ekey = eliteKey(q.troops);
+    const foe = (st.factions[sg.by] || {}).name || '敌军';
+    UI.closeModal(); UI.closePanel();
+    DT.main.enterBattle();
+    DT.Battle.start({
+      kind: 'defend', title: '守城 · ' + s.name, allies: Object.assign({}, p.troops || {}), enemies: Object.assign({}, q.troops),
+      enemyLeader: { key: ekey, name: ldr ? ldr.name : foe + '主将' }, allyLeader: null, player: true,
+      cap: 2000, wallHp: Math.round((s.def0 || 40) * 0.7 + ((s.buildings && s.buildings.wall) || 0) * 40), order: 'charge',
+      msg: '守城！依托城墙与护城河，击退围城之军',
+      onEnd: function (res) {
+        const ctx = { kind: 'defend', siteId: s.id, partyId: q.id, enemyFaction: sg.by, leaderId: ldr ? ldr.id : (q.leaderId || null), enemyTroops: Object.assign({}, q.troops), renown: 10, merit: 8, captives: (ldr && ldr.faction !== p.faction) ? [ldr.id] : [] };
+        let out = { msg: '' };
+        try { out = sim.onBattleEnd(ctx, res) || out; } catch (err) { console.error(err); }
+        DT.main.exitBattle(); UI.updateTop(true); if (UI.panel) UI.renderPanel(true);
+        if (P().captive) { UI._captiveShown = true; A.captivePrompt(); return; }
+        const win = res.win, survivors = sim.totalTroops(res.troops || {}), foes = sim.totalTroops(res.enemies || {});
+        UI.modal({
+          title: win ? '守城大捷' : '城破',
+          body: '<div class="lead ' + (win ? 'c-jade' : 'c-red') + '" style="font-family:var(--kai);font-size:20px">' + (win ? '众志成城，却敌于城下！' : '城池失守……') + '</div>' +
+            '<div class="small" style="margin-top:6px">' + (out.msg ? esc(out.msg) : '') + '</div>' +
+            (win ? '<div class="quote">' + esc(s.name) + ' 之围已解，围城之军退去，休整数日方能再犯。</div>' : '') +
+            '<div class="grid g2 small" style="margin-top:8px"><div>我军尚存：<b>' + survivors + '</b> 人</div><div>敌军残存：<b>' + foes + '</b> 人</div></div>',
+          acts: [{ label: '收兵', cls: 'primary' }],
+        });
+      },
+    });
+  };
+
+  // 驰援解围：玩家在城外（抵近城下），以野战击退围城之军
+  A.rescueSite = function (ds) {
+    const st = S(), p = P(), s = st.sites[ds.sid || UI.panelArg];
+    if (!s || !s.siege) return toast('此城并无围困', 'info');
+    if (!sim.isMySite(s)) return toast('并非我方城池', 'bad');
+    const dist = Math.hypot(p.x - s.x, p.y - s.y);
+    if (dist > 80) return toast('须先抵近城下（尚有 ' + Math.round(dist) + ' 里）', 'bad');
+    const sg = s.siege, q = st.parties.find(x => x.id === sg.partyId);
+    if (!q || q.dead || !sim.totalTroops(q.troops)) { s.siege = null; toast('围城之敌已退', 'good'); refresh(); return; }
+    UI.closeModal(); UI.closePanel();
+    launchPartyBattle(q, 'field', { rescueSiteId: s.id, title: '解围 · ' + s.name, renown: 12, merit: 10, msg: '驰援 ' + s.name + '，于城外击退围城之军！' });
+  };
 
   function attackSite(s, kind) {
     const st = S(), p = P();
@@ -744,18 +811,33 @@
     if (s.taxBoost) { s.security = Math.max(8, s.security - 5); s.wealth = Math.max(8, s.wealth - 3); }
     toast(s.taxBoost ? '已加征赋税：税收 +25%，民心与繁荣渐损' : '已恢复常赋', s.taxBoost ? 'bad' : 'info'); UI.refresh();
   };
+  A.garSetN = function (ds) {
+    UI._garN = Math.max(1, Math.round(+ds.n || 5));
+    if (UI.panel) UI.renderPanel(true);
+  };
   A.garTransfer = function (ds) {
     const s = curSite(); if (!s) return; const p = P();
     if (!inSite(s)) return toast('须身在城中', 'bad');
     const k = ds.key, dir = ds.dir; p.troops = p.troops || {}; s.garrison = s.garrison || {};
+    const inp = document.getElementById('gar-n');
+    let want;
+    if (ds.n === 'all') want = Infinity;
+    else if (ds.n != null) want = Math.max(1, Math.round(+ds.n || 5));
+    else { const v = inp ? parseInt(inp.value, 10) : NaN; want = (isFinite(v) && v >= 1) ? v : (UI._garN || 5); }
+    if (isFinite(want)) UI._garN = Math.max(1, Math.round(want));
+    const nm = D.TROOPS[k] ? D.TROOPS[k].name : k;
     if (dir === 'in') {
-      const n = Math.min(5, p.troops[k] || 0); if (n < 1) return toast('随军无此兵', 'bad');
+      const avail = p.troops[k] || 0; if (avail < 1) return toast('随军无此兵', 'bad');
+      const n = Math.min(want, avail);
       p.troops[k] -= n; if (p.troops[k] <= 0) delete p.troops[k];
       s.garrison[k] = (s.garrison[k] || 0) + n;
+      toast('调入 ' + nm + ' ' + n + ' 人入城驻守', 'good');
     } else {
-      const n = Math.min(5, s.garrison[k] || 0); if (n < 1) return toast('城中无此守军', 'bad');
+      const avail = s.garrison[k] || 0; if (avail < 1) return toast('城中无此守军', 'bad');
+      const n = Math.min(want, avail);
       s.garrison[k] -= n; if (s.garrison[k] <= 0) delete s.garrison[k];
       p.troops[k] = (p.troops[k] || 0) + n;
+      toast('调出 ' + nm + ' ' + n + ' 人随军', 'good');
     }
     UI.refresh();
   };

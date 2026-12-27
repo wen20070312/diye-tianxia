@@ -223,12 +223,13 @@
     for (const id in S.sites) { const s = S.sites[id]; const d = Math.hypot(s.x - w.x, s.y - w.y); const rr = R + (['capital', 'zhou'].includes(s.type) ? 5 : 0); if (d < rr && d < bd) { bd = d; best = s.id; } }
     return best;
   };
+  M.partyRing = partyRing; // 队伍关系配色（测试/面板可用）
   M.partyParked = function (q) {
     const S = DT.S; if (!S) return false;
     return q.kind !== 'bandit' && q.kind !== 'caravan' && q.home && S.sites[q.home] && !q.tx && (!q.goal || q.goal.type === 'home') && Math.hypot(q.x - S.sites[q.home].x, q.y - S.sites[q.home].y) < 26;
   };
   M.partyAtScreen = function (sx, sy) {
-    const S = DT.S, cam = S.ui.cam, w = M.s2w(sx, sy); let best = null, bd = 13;
+    const S = DT.S, cam = S.ui.cam, w = M.s2w(sx, sy); let best = null, bd = 17;
     const siteHit = M.siteAtScreen(sx, sy);
     for (const q of S.parties) {
       if (q.dead || M.partyParked(q)) continue;
@@ -291,6 +292,7 @@
     const cam = S.ui.cam; const t = ts * 0.001;
     c.setTransform(M.dpr, 0, 0, M.dpr, 0, 0);
     c.fillStyle = '#7ea19f'; c.fillRect(0, 0, M.cw, M.ch);
+    _occ.length = 0;
     c.save(); c.translate(M.cw / 2, M.ch / 2); c.scale(cam.zoom, cam.zoom); c.translate(-cam.x, -cam.y);
     if (M.base) c.drawImage(M.base, 0, 0, 1600, 1000);
     // 势力涂色板块（版图变化时自动重建）
@@ -304,8 +306,24 @@
       const s = S.sites[id]; if (s.x < vx0 - 90 || s.x > vx1 + 90 || s.y < vy0 - 70 || s.y > vy1 + 70) continue;
       drawSite(c, s, cam.zoom, t);
     }
-    // 围城标记
-    for (const id in S.sites) { const s = S.sites[id]; if (s.siege) { const k = 0.5 + 0.5 * Math.sin(t * 5 + s.x); c.fillStyle = 'rgba(190,52,40,' + (0.25 + k * 0.25) + ')'; c.beginPath(); c.arc(s.x, s.y, 26 + k * 8, 0, 7); c.fill(); c.strokeStyle = '#ffe2b0'; c.lineWidth = 2.4; c.beginPath(); c.moveTo(s.x - 7, s.y + 5); c.lineTo(s.x + 7, s.y - 5); c.moveTo(s.x + 7, s.y + 5); c.lineTo(s.x - 7, s.y - 5); c.stroke(); } }
+    // 围城标记（脉冲红圈 + 交叉刀剑 + 文字牌）
+    for (const id in S.sites) {
+      const s = S.sites[id]; if (!s.siege) continue;
+      const k = 0.5 + 0.5 * Math.sin(t * 5 + s.x);
+      c.fillStyle = 'rgba(196,48,36,' + (0.22 + k * 0.22) + ')'; c.beginPath(); c.arc(s.x, s.y, 30 + k * 8, 0, 7); c.fill();
+      c.strokeStyle = 'rgba(255,210,150,' + (0.55 + k * 0.35) + ')'; c.lineWidth = 2.6 / Math.max(0.6, cam.zoom); c.beginPath(); c.arc(s.x, s.y, 27 + k * 6, 0, 7); c.stroke();
+      c.save(); c.strokeStyle = '#fff0cf'; c.lineWidth = 3 / Math.max(0.7, cam.zoom); c.lineCap = 'round';
+      c.beginPath(); c.moveTo(s.x - 9, s.y + 7); c.lineTo(s.x + 9, s.y - 7); c.moveTo(s.x + 9, s.y + 7); c.lineTo(s.x - 9, s.y - 7); c.stroke(); c.restore();
+      const fs = Math.round(Math.max(11, Math.min(17, 12.5 / Math.max(0.55, cam.zoom))));
+      const txt = ((S.factions[s.siege.by] || {}).short || '敌') + '军围城' + (s.owner === DT.sim.P().faction || s.lordId === 'player' ? ' · 我方' : '');
+      c.save(); c.font = '700 ' + fs + 'px "Noto Serif CJK SC","Songti SC",serif'; c.textAlign = 'center'; c.lineJoin = 'round';
+      const tw = c.measureText(txt).width + 16, th = fs + 8, ty = s.y - 46 - (s.type === 'capital' ? 10 : 0);
+      const rx = s.x - tw / 2, ry = ty - th + 6;
+      occAdd(s.x, ry, tw + 2, th + 2);
+      c.fillStyle = 'rgba(110,22,18,.9)'; c.beginPath(); if (c.roundRect) c.roundRect(rx, ry, tw, th, 5); else c.rect(rx, ry, tw, th); c.fill();
+      c.strokeStyle = 'rgba(255,214,160,.9)'; c.lineWidth = 1.3; c.beginPath(); if (c.roundRect) c.roundRect(rx, ry, tw, th, 5); else c.rect(rx, ry, tw, th); c.stroke();
+      c.fillStyle = '#ffe9c8'; c.fillText(txt, s.x, ry + th - fs * 0.32); c.restore();
+    }
     // 行军线
     const p = DT.sim.P();
     if (p.tx != null) {
@@ -318,7 +336,13 @@
       if (M.partyParked(q)) continue;
       drawParty(c, q, cam.zoom, t);
     }
-    // 玩家
+    // 队伍名号（在全部兵力牌落位后绘制，遇其他牌自动上下避让）
+    for (const q of S.parties) {
+      if (q.dead || q.x < vx0 - 60 || q.x > vx1 + 60 || q.y < vy0 - 60 || q.y > vy1 + 60) continue;
+      if (M.partyParked(q)) continue;
+      drawPartyTag(c, q, cam.zoom);
+    }
+    // 玩家（名牌优先级最高，最后绘制并避让）
     drawPlayer(c, p, cam.zoom, t);
     c.restore();
     drawDecor(c, S, cam, t);
@@ -383,53 +407,159 @@
     const ly = y + (s.type === 'capital' ? 24 : s.type === 'zhou' ? 20 : 16);
     c.font = (s.type === 'capital' || s.type === 'zhou' ? '700 ' : '600 ') + fs + 'px "Noto Serif CJK SC","Songti SC","STSong",serif';
     c.textAlign = 'center'; c.lineJoin = 'round';
+    occAdd(x, ly - fs * 0.84, c.measureText(nm).width + 6, fs + 3);
     c.strokeStyle = 'rgba(250,242,220,.95)'; c.lineWidth = 3.4; c.strokeText(nm, x, ly);
     c.fillStyle = s.type === 'capital' ? '#7c1f19' : s.type === 'cun' || s.type === 'zhai' ? '#4a3c2c' : '#2c2115'; c.fillText(nm, x, ly);
     if (s.type === 'capital') { c.font = '600 10px "Noto Serif CJK SC",serif'; c.strokeStyle = 'rgba(250,242,220,.9)'; c.lineWidth = 2.6; c.strokeText('京师', x, ly + 12); c.fillStyle = '#8a251c'; c.fillText('京师', x, ly + 12); }
     c.restore();
   }
 
+  function rrect(c, x, y, w, h, r) { c.beginPath(); if (c.roundRect) c.roundRect(x, y, w, h, r); else c.rect(x, y, w, h); }
+  // ---- 标签避让（同一帧内文字牌互不重叠：城名 → 围城牌 → 兵力牌 → 队伍名号 → 玩家名牌）----
+  const _occ = [];
+  function occAdd(cx, top, w, h) { _occ.push({ x: cx - w / 2, y: top, w, h }); }
+  function occHit(cx, top, w, h) {
+    const x0 = cx - w / 2, x1 = cx + w / 2, y0 = top, y1 = top + h;
+    for (const o of _occ) if (x0 < o.x + o.w && x1 > o.x && y0 < o.y + o.h && y1 > o.y) return true;
+    return false;
+  }
+  // 沿 dir 方向（-1 向上 / +1 向下）依次尝试放置标签，返回最终顶部 y 并占位；skip=true 时无处可放则返回 null（不占位）
+  function placeRect(cx, top, w, h, dir, tries, skip) {
+    dir = dir || 1; tries = tries == null ? 2 : tries;
+    for (let i = 0; i <= tries; i++) {
+      const ty = top + dir * i * (h + 2);
+      if (!occHit(cx, ty, w, h)) { occAdd(cx, ty, w, h); return ty; }
+    }
+    if (skip) return null;
+    const ty = top + dir * (tries + 1) * (h + 2);
+    occAdd(cx, ty, w, h);
+    return ty;
+  }
+  // 队伍与我方的关系配色：我军/属国=金白，交战敌军=赤红，中立=素白
+  function partyRing(q) {
+    const S = DT.S, p = DT.sim.P();
+    if (q.kind === 'bandit') return '#ff7a55';
+    if (q.kind === 'caravan') return '#ead58e';
+    if (q.faction === p.faction) return '#ffe6a8';
+    const f = S.factions[q.faction];
+    if (f && f.vassalOf && f.vassalOf === p.faction) return '#ffe6a8';
+    if (q.faction !== 'zei' && DT.sim.isWar(p.faction, q.faction)) return '#ff5a44';
+    return '#d9d2c0';
+  }
   function drawParty(c, q, zoom, t) {
-    const f = DT.S.factions[q.faction] || { color: '#555', short: '?' };
+    const S = DT.S, f = S.factions[q.faction] || { color: '#555', short: '?' };
     const n = DT.sim.totalTroops(q.troops);
     let col = f.color, label = q.kind === 'bandit' ? '寇' : q.kind === 'caravan' ? '商' : f.short;
     if (q.kind === 'bandit') col = '#4a2c22';
     if (q.kind === 'caravan') col = '#b58f4c';
+    const rel = partyRing(q);
+    const foe = rel === '#ff5a44' || q.kind === 'bandit';
+    const k = Math.max(0.9, Math.min(1.55, 1.2 / Math.max(0.55, zoom)));
+    const kk = Math.max(0.92, Math.min(1.35, 1.16 / Math.max(0.6, zoom)));
     const x = q.x, y = q.y;
     c.save();
-    c.fillStyle = 'rgba(16,12,8,.45)'; c.beginPath(); c.ellipse(x, y + 2, 9, 4, 0, 0, 7); c.fill();
-    // 旗杆
-    c.strokeStyle = '#2a1f14'; c.lineWidth = 2; c.beginPath(); c.moveTo(x, y + 2); c.lineTo(x, y - 20); c.stroke();
-    // 旗面
-    c.fillStyle = col; c.beginPath(); c.moveTo(x, y - 20); c.lineTo(x + 17, y - 16); c.lineTo(x, y - 10); c.closePath(); c.fill();
-    c.strokeStyle = 'rgba(255,244,220,.75)'; c.lineWidth = 0.9; c.stroke();
-    c.fillStyle = '#fbf0d8'; c.font = '700 9px "Noto Serif CJK SC",serif'; c.textAlign = 'center'; c.fillText(label, x + 6.5, y - 14.5);
-    if (q.kind === 'bandit') { c.fillStyle = '#c0392b'; c.beginPath(); c.arc(x, y + 1, 3.6, 0, 7); c.fill(); }
-    if (q.status === 'siege') { c.strokeStyle = '#ffe2b0'; c.lineWidth = 2; c.beginPath(); c.moveTo(x - 8, y - 30); c.lineTo(x + 8, y - 38); c.moveTo(x + 8, y - 30); c.lineTo(x - 8, y - 38); c.stroke(); }
-    if (zoom >= 0.78 && q.kind !== 'caravan') { c.font = '600 10px "Noto Serif CJK SC",serif'; c.strokeStyle = 'rgba(22,16,10,.8)'; c.lineWidth = 2.4; c.strokeText(n, x + 12, y - 22); c.fillStyle = '#ffeccb'; c.fillText(n, x + 12, y - 22); }
+    c.translate(x, y);
+    // 敌军/草寇：红色脉冲警示圈
+    if (foe) {
+      const pu = 0.5 + 0.5 * Math.sin(t * 4 + q.x * 0.05);
+      c.fillStyle = 'rgba(230,80,60,' + (0.10 + pu * 0.13) + ')'; c.beginPath(); c.arc(0, 0, 21 + pu * 4, 0, 7); c.fill();
+      c.strokeStyle = 'rgba(255,112,82,' + (0.45 + pu * 0.35) + ')'; c.lineWidth = 2.2; c.beginPath(); c.arc(0, 0, 17 + pu * 3, 0, 7); c.stroke();
+    }
+    c.scale(k, k);
+    // 阴影
+    c.fillStyle = 'rgba(16,12,8,.5)'; c.beginPath(); c.ellipse(0, 5, 13, 5, 0, 0, 7); c.fill();
+    // 底盘圆徽（势力色 + 关系色描边）
+    c.fillStyle = '#1b140d'; c.beginPath(); c.arc(0, 1, 9.6, 0, 7); c.fill();
+    c.fillStyle = col; c.beginPath(); c.arc(0, 1, 7.4, 0, 7); c.fill();
+    c.strokeStyle = rel; c.lineWidth = 2.3; c.beginPath(); c.arc(0, 1, 8.5, 0, 7); c.stroke();
+    // 旗杆与旗面
+    c.strokeStyle = '#2a1f14'; c.lineWidth = 2.6; c.beginPath(); c.moveTo(0, 1); c.lineTo(0, -27); c.stroke();
+    c.fillStyle = col; c.beginPath(); c.moveTo(0, -27); c.lineTo(26, -21); c.lineTo(0, -13); c.closePath(); c.fill();
+    c.strokeStyle = foe ? '#ffd9c6' : '#fff2d6'; c.lineWidth = 1.3; c.stroke();
+    c.fillStyle = '#fff6dc'; c.font = '700 11.5px "Noto Serif CJK SC",serif'; c.textAlign = 'center'; c.fillText(label, 9, -19);
+    if (q.kind === 'bandit') { c.fillStyle = '#c0392b'; c.beginPath(); c.arc(0, 2, 3.4, 0, 7); c.fill(); }
+    if (q.status === 'siege') {
+      c.strokeStyle = '#ffe2b0'; c.lineWidth = 2.4; c.beginPath(); c.moveTo(-7, -31); c.lineTo(7, -39); c.moveTo(7, -31); c.lineTo(-7, -39); c.stroke();
+    }
+    c.restore();
+
+    // 兵力牌（任何缩放都显示；若与城名/围城牌相撞则下移避让）
+    c.save();
+    c.textAlign = 'center'; c.font = '700 ' + Math.round(11 * kk) + 'px "Noto Serif CJK SC",serif';
+    const txt = n + ' 人', tw = c.measureText(txt).width + 12, th = 16 * kk;
+    const ty = placeRect(x, y + 13.5 * k, tw, th, 1, 2);
+    c.fillStyle = 'rgba(18,13,8,.86)'; rrect(c, x - tw / 2, ty, tw, th, 5); c.fill();
+    c.strokeStyle = rel; c.globalAlpha = foe ? 0.95 : 0.8; c.lineWidth = foe ? 1.6 : 1.1; rrect(c, x - tw / 2, ty, tw, th, 5); c.stroke(); c.globalAlpha = 1;
+    c.fillStyle = foe ? '#ffe0d2' : '#ffeccb'; c.fillText(txt, x, ty + th - 4 * kk);
+    c.restore();
+  }
+
+  // 名号单独一遍：围城之师 / 草寇必显（可上移避让）；其余大军名号遇挤则让位（兵力牌始终在）
+  function drawPartyTag(c, q, zoom) {
+    if (zoom < 0.55) return;
+    const n = DT.sim.totalTroops(q.troops);
+    const imp = q.status === 'siege' || q.kind === 'bandit';
+    if (!imp && n < 300) return;
+    const rel = partyRing(q), foe = rel === '#ff5a44' || q.kind === 'bandit';
+    const k = Math.max(0.9, Math.min(1.55, 1.2 / Math.max(0.55, zoom)));
+    const kk = Math.max(0.92, Math.min(1.35, 1.16 / Math.max(0.6, zoom)));
+    const x = q.x, y = q.y;
+    c.save();
+    const fs = Math.round(11.5 * kk);
+    c.font = '700 ' + fs + 'px "Noto Serif CJK SC",serif'; c.textAlign = 'center'; c.lineJoin = 'round';
+    const nm = q.name, nw = c.measureText(nm).width + 8;
+    const top = placeRect(x, y - 36 * k - 6 - fs * 0.84, nw, fs + 4, -1, imp ? 3 : 1, !imp);
+    if (top == null) { c.restore(); return; }
+    const by = top + fs * 0.84;
+    c.strokeStyle = 'rgba(18,13,8,.92)'; c.lineWidth = 3.4; c.strokeText(nm, x, by);
+    c.fillStyle = foe ? '#ffd6c4' : '#fff0cf'; c.fillText(nm, x, by);
     c.restore();
   }
 
   function drawPlayer(c, p, zoom, t) {
     const S = DT.S; const x = p.x, y = p.y;
     const col = (S.factions[p.faction] || {}).color || '#d97706';
+    const k = Math.max(0.95, Math.min(1.7, 1.26 / Math.max(0.55, zoom)));
+    const kk = Math.max(0.95, Math.min(1.4, 1.15 / Math.max(0.6, zoom)));
     c.save();
+    c.translate(x, y);
     const pulse = 0.5 + 0.5 * Math.sin(t * 3.2);
-    c.strokeStyle = 'rgba(255,220,140,' + (0.35 + pulse * 0.35) + ')'; c.lineWidth = 2; c.beginPath(); c.arc(x, y, 15 + pulse * 3, 0, 7); c.stroke();
-    c.fillStyle = 'rgba(16,12,8,.5)'; c.beginPath(); c.ellipse(x, y + 3, 11, 5, 0, 0, 7); c.fill();
-    c.strokeStyle = '#2a1f14'; c.lineWidth = 2.4; c.beginPath(); c.moveTo(x, y + 3); c.lineTo(x, y - 24); c.stroke();
-    c.fillStyle = col; c.beginPath(); c.moveTo(x, y - 24); c.lineTo(x + 22, y - 19); c.lineTo(x, y - 12); c.closePath(); c.fill();
-    c.strokeStyle = '#fff0cf'; c.lineWidth = 1.2; c.stroke();
-    c.fillStyle = '#fff3d6'; c.font = '700 11px "Noto Serif CJK SC",serif'; c.textAlign = 'center'; c.fillText('我', x + 7, y - 17);
-    if (p.captive) { c.fillStyle = '#c0392b'; c.fillText('囚', x + 15, y - 2); }
-    // 名称与兵力
+    // 金色外圈光晕
+    c.fillStyle = 'rgba(255,214,130,' + (0.09 + pulse * 0.1) + ')'; c.beginPath(); c.arc(0, 0, 25 * k + pulse * 5, 0, 7); c.fill();
+    c.strokeStyle = 'rgba(255,224,150,' + (0.55 + pulse * 0.35) + ')'; c.lineWidth = 2.6; c.beginPath(); c.arc(0, 0, (21 + pulse * 3) * k, 0, 7); c.stroke();
+    c.scale(k, k);
+    c.fillStyle = 'rgba(16,12,8,.5)'; c.beginPath(); c.ellipse(0, 6, 15, 6, 0, 0, 7); c.fill();
+    // 底盘
+    c.fillStyle = '#1b140d'; c.beginPath(); c.arc(0, 2, 11.5, 0, 7); c.fill();
+    c.fillStyle = col; c.beginPath(); c.arc(0, 2, 9.2, 0, 7); c.fill();
+    c.strokeStyle = '#ffe9b0'; c.lineWidth = 2.4; c.beginPath(); c.arc(0, 2, 10.4, 0, 7); c.stroke();
+    // 旗杆与旗面
+    c.strokeStyle = '#2a1f14'; c.lineWidth = 3; c.beginPath(); c.moveTo(0, 2); c.lineTo(0, -31); c.stroke();
+    c.fillStyle = col; c.beginPath(); c.moveTo(0, -31); c.lineTo(31, -25); c.lineTo(0, -16); c.closePath(); c.fill();
+    c.strokeStyle = '#fff0cf'; c.lineWidth = 1.7; c.stroke();
+    c.fillStyle = '#fff6dc'; c.font = '800 14px "Noto Serif CJK SC",serif'; c.textAlign = 'center'; c.fillText('我', 10, -21.5);
+    if (p.captive) { c.fillStyle = '#ff6b5a'; c.font = '700 12px "Noto Serif CJK SC",serif'; c.fillText('囚', 25, 6); }
+    if (p.tx != null) {
+      const ang = Math.atan2(p.ty - p.y, p.tx - p.x);
+      c.save(); c.rotate(ang); c.fillStyle = '#ffe9a8'; c.beginPath(); c.moveTo(31, 0); c.lineTo(22, -5.5); c.lineTo(22, 5.5); c.closePath(); c.fill(); c.restore();
+    }
+    c.restore();
+
+    // 名牌与兵力（屏幕恒定大小，醒目金边）
     const tot = DT.sim.totalTroops(p.troops);
-    c.font = '700 7px "Noto Serif CJK SC",serif';
-    c.font = '700 12px "Noto Serif CJK SC","Songti SC",serif'; c.lineJoin = 'round';
-    const py = p.at ? y - 28 : y + 22, pc = p.at ? y - 40 : y + 35;
-    c.strokeStyle = 'rgba(20,14,8,.85)'; c.lineWidth = 3.4; c.strokeText(p.name, x, py);
-    c.fillStyle = '#ffeec4'; c.fillText(p.name, x, py);
-    if (zoom >= 0.55) { const s = tot + ' 人'; c.font = '600 10px "Noto Serif CJK SC",serif'; c.lineWidth = 2.8; c.strokeText(s, x, pc); c.fillStyle = '#f6d792'; c.fillText(s, x, pc); }
+    const nm = p.name + '（我）';
+    c.save();
+    c.textAlign = 'center'; c.lineJoin = 'round';
+    c.font = '700 ' + Math.round(13 * kk) + 'px "Noto Serif CJK SC","Songti SC",serif';
+    const nameW = c.measureText(nm).width + 18, nameH = 20 * kk, ny = y - 38 * k - nameH - 6;
+    c.fillStyle = 'rgba(20,14,8,.86)'; rrect(c, x - nameW / 2, ny, nameW, nameH, 6); c.fill();
+    c.strokeStyle = 'rgba(255,224,150,.9)'; c.lineWidth = 1.6; rrect(c, x - nameW / 2, ny, nameW, nameH, 6); c.stroke();
+    c.fillStyle = '#ffeec4'; c.fillText(nm, x, ny + nameH - 6 * kk);
+    c.font = '700 ' + Math.round(11.5 * kk) + 'px "Noto Serif CJK SC",serif';
+    const tt = '兵 ' + tot, tw2 = c.measureText(tt).width + 16, th2 = 18 * kk, ty2 = y + 15 * k + 4;
+    c.fillStyle = 'rgba(20,14,8,.86)'; rrect(c, x - tw2 / 2, ty2, tw2, th2, 5); c.fill();
+    c.strokeStyle = 'rgba(246,215,146,.7)'; c.lineWidth = 1.2; rrect(c, x - tw2 / 2, ty2, tw2, th2, 5); c.stroke();
+    c.fillStyle = '#f6d792'; c.fillText(tt, x, ty2 + th2 - 4.5 * kk);
     c.restore();
   }
 

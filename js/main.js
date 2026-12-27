@@ -248,6 +248,26 @@
       sim.tick(dt);
       if (st.dayAbs !== main._lastDay) { main._lastDay = st.dayAbs; try { main.onNewDay(); } catch (err) { console.error(err); } }
     }
+    // 敌军兵临我方城池：弹出守城抉择（开城迎战 / 坚守不出）
+    if (st.flags && st.flags.underSiege) {
+      const sid = st.flags.underSiege; st.flags.underSiege = null;
+      const s = st.sites[sid], p = P();
+      if (s && s.siege && sim.isMySite(s) && p && p.at === sid && !UI.modalOpen() && !DT.Battle.active) {
+        const q = st.parties.find(x => x.id === s.siege.partyId);
+        const foe = (st.factions[s.siege.by] || {}).name || '敌军';
+        st.paused = true;
+        UI.modal({
+          title: '兵临城下 · ' + s.name, dismiss: false,
+          body: '<div class="lead c-red" style="font-family:var(--kai);font-size:19px">' + U.esc(foe) + '大军兵临城下！</div>' +
+            '<p class="small">围城之兵约 <b>' + (q ? sim.totalTroops(q.troops) : 0) + '</b> 人，城中守军 <b>' + sim.totalTroops(s.garrison) + '</b> 人，你麾下部曲 <b>' + sim.totalTroops(p.troops) + '</b> 人。</p>' +
+            '<p class="small muted">开城迎战：依托城墙、护城河与城内街巷击退来敌；守住的围城之军将退兵休整。坚守不出：围城暂缓，但你身在城中，城池暂时无虞。<br>若你出城在外，则可在城外野战驰援解围。</p>',
+          acts: [
+            { label: '坚守不出（暂闭城门）', cls: 'ghost', fn: () => { st.paused = false; UI.updateTop(true); UI.toast('已下令闭城坚守。可随时在城池面板中「开城迎战」。', 'info'); } },
+            { label: '开城迎战（守城战）', cls: 'primary', fn: () => { DT.Act.defendSite({ sid: sid }); } },
+          ],
+        });
+      }
+    }
     DT.Map.render(ts);
     UI.tick();
   }

@@ -56,6 +56,14 @@ WebBand 是一款纯浏览器、零构建的《骑马与砍杀：战团》式 2D
   - 箭矢（上限 700）与特效（上限 260）限流，避免弹幕堆积；
   - 实测（无头 Chromium 软件渲染）：2000 人混战 `update ≈ 2ms/帧`、`draw ≈ 19–31ms/帧`，整场约 1 分钟打完，手机视口（390×844）同样可跑。
 - **大规模攻城**：城墙/城门耐久随守军规模缩放（`defN / 110`）；近战单位受城墙阻隔（不可隔墙互砍）；攻城方无同侧目标时自动沿墙根涌向城门合力撞门，破门后全军入城巷战；守军弓手分兵登城射杀城下。
+- **守城战 / 驰援解围**：
+  - `fieldRects('defend')`：守方（side 0）城内、攻方（side 1）城外，与 `'siege'` 相反；`B.wall.defSide = 0`，`wallHp = def0*0.7 + buildings.wall*40`；守方弓手按 `min(26, max(6, round(startN*0.06)))` 站上城墙（`y = WALL_Y - 14`）。
+  - 围城状态：`s.siege = { by, partyId, days, need: 5, playerDefend? }`（`resolveSieges` 逐日推进，`atk > def*1.1` 时 `days += 1 + (atk > def*2 ? 0.5 : 0)`，断粮使守军日损 6%，`days >= need` 调用 `captureSite`）；玩家驻防的己方城池（`p.at === sid && sim.isMySite(s)`）置 `sg.playerDefend = true` 暂缓结算；离城后照常结算。NPC 围城抵达时若玩家在城，`arriveParty` 设 `S.paused = true; S.flags.underSiege = s.id`。
+  - `sim.isMySite(s)`：`s.owner === P().faction || s.lordId === 'player'`；`main.frame` 检测 `S.flags.underSiege` → 弹「兵临城下」弹窗（坚守不出 / 开城迎战·`DT.Act.defendSite`）。
+  - `A.defendSite({sid})`：校验己方、围城中、玩家在城（距 ≤40）→ `Battle.start({kind:'defend', wallHp, ...})`；`onEnd` 调 `sim.onBattleEnd({kind:'defend', siteId, partyId, enemyFaction, ...})`，战报「守城大捷 / 城破」；败北走 `captureIfPlayerLost` 并复位围城之师（`status='idle'; goal=null; tx/ty=原地`）。
+  - `A.rescueSite({sid})`：校验己方、围城中、玩家距城 ≤80 → `launchPartyBattle(q, 'field', { rescueSiteId, title:'解围·城名', renown:12, merit:10 })`。
+  - `onBattleEnd` 胜利分支：扫 `S.sites` 中 `sg.partyId === ctx.partyId && isMySite(s)` 者 → 解围（`s.siege = null`、`lifted = true`、声望 +8 功勋 +4、国史【解围】）；`lifted || ctx.kind === 'defend'` 且围城之师存活 → `softenTroops(q.troops, 0.12)` + `retreatParty(q)`（`status='idle'`、`goal={type:'home'}`、`retreatUntil = S.dayAbs + 10`、`tx/ty` 指回本城）；`partyDaily` 中 `retreatUntil` 未到期只回城不主动出兵。战报追加「· 围城已解」。
+  - 围城之师被全歼 → `q.dead = true`，`status` 复位 `'idle'`，`respawnParty` 复活时同样复位，避免复活后残留围城状态。
 
 ## 四、角色开局与作弊模式
 
@@ -73,6 +81,14 @@ WebBand 是一款纯浏览器、零构建的《骑马与砍杀：战团》式 2D
 - `Map.build()` 生成三层离屏画布：`base`（海面、陆地底色、大区风貌、沙石点）→ `terr`（势力涂色板块）→ `relief`（森林、山脉、湖泊、河流、官道、海岸线、纸纹），渲染时按 `base → terr → relief` 叠放，使色块不遮盖山水地貌。
 - `Map.buildTerr()`：把每个非「贼」据点作站点，在 400×250 网格（`TCELL=4`）上逐格求最近据点归属势力（加权 Voronoi 近似），低分辨率着色后平滑放大到 1600×1000，整体 α=0.55，并裁剪在陆地多边形内；相邻不同势力的格边合并成一条路径，先描米色衬底（4px, α0.5）再描深墨国界线（1.8px, α0.9）。
 - 版图动态：`terrKey(S)` 为全部据点 `owner` 签名；`Map.render` 每 500ms 检查一次，签名变化即调用 `buildTerr()` 重绘（攻城易主、藩王自立、玩家建国均即时反映）。
+- **地图队伍与围城标记**：
+  - `partyRing(q)`（导出为 `M.partyRing`）：关系描边色——草寇 `#ff7a55`、商队 `#ead58e`、我方/附庸 `#ffe6a8`、交战 `#ff5a44`、中立 `#d9d2c0`。
+  - `drawParty`：缩放 `k = clamp(1.2/zoom, 0.9, 1.55)`、`kk = clamp(1.16/zoom, 0.92, 1.35)`；势力色圆徽 + 更大旗面 + 兵力牌（任何缩放都显示，带关系色边框）；敌军/草寇加红色脉冲警示圈，围城之师旗上打交叉刀。
+  - `drawPartyTag`（第二遍绘制）：名号仅在 `zoom ≥ 0.55` 时显示——围城之师/草寇必显（可向上避让 3 档），其余仅 `n ≥ 300` 的大军显示且遇挤让位（`placeRect(..., skip=true)` 返回 null 则不绘）。
+  - `drawPlayer`：缩放 `k = clamp(1.26/zoom, 0.95, 1.7)`；金色脉冲光晕 + 势力色圆徽 + 「我」字大旗 + 行军箭头；名牌「某某（我）」与「兵 N」恒显并最后绘制（覆盖其他标签，始终紧贴玩家）。
+  - 围城标记：脉冲红圈 + 交叉刀剑 + 「X军围城 · 我方」牌（字体 `12.5/zoom`，随缩放自适应）。
+  - 标签避让：`_occ / occAdd / occHit / placeRect`，每帧 `M.render` 开头清空；绘制顺序 = 城名（`drawSite`）→ 围城牌 → 队伍兵力牌（碰撞可下移 2 档）→ 队伍名号 → 玩家名牌/兵力牌，使文字牌不互相遮盖。
+  - 命中判定 `M.partyAtScreen` 半径 17；`M.siteAtScreen` 随 `zoom < 0.7` 放大半径。
 
 ## 五、统一数据模型（`state`）
 
@@ -89,7 +105,7 @@ state = {
   edicts: [Edict]
   exam: { ... }               // 科举届次与榜单
   diplo: { 'a|b': { status, since, ... } }
-  sieges: { siteId: Siege }
+  sites[id].siege = { by, partyId, days, need, playerDefend? }  // 围城（无围城时为 null）
   quests: { offers, active, done }
   wars/campaigns/caravans/princes...
   chronicle: [{day, text, kind}]   // 起居注/大事记

@@ -563,6 +563,18 @@
       '</div>');
     html.push(UI.tabs('site', tab, tabs));
 
+    // 敌方围城：守城 / 驰援解围
+    if (s.siege && DT.sim.isMySite(s)) {
+      const sg = s.siege, foe = (st.factions[sg.by] || {}).name || '敌军', q = st.parties.find(x => x.id === sg.partyId);
+      const qn = q ? DT.sim.totalTroops(q.troops) : 0, dist = Math.round(Math.hypot(p.x - s.x, p.y - s.y));
+      html.push('<div class="card" style="border-color:rgba(214,96,74,.7);background:rgba(120,34,26,.2)">' +
+        '<div class="row between" style="align-items:center"><b class="c-red" style="font-family:var(--kai);font-size:16px">⚔ ' + esc(foe) + '围城 · 第 ' + Math.floor(sg.days || 0) + ' 日</b><span class="tiny muted">围城之兵 ' + qn + ' 人 · 守军 ' + DT.sim.totalTroops(s.garrison) + ' 人</span></div>' +
+        '<div class="tiny muted" style="margin-top:4px">' + (here ? '你正在城中：可开城迎战，依托城墙与护城河御敌；若你离城，守军将独自面对强敌。' : '此城正被围困，你身在城外（相距 ' + dist + ' 里）：抵近城下后可于城外野战驰援，击退围城之军即可解围。') + '</div>' +
+        '<div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap">' +
+        (here ? '<button class="btn sm primary" data-act="defendSite" data-sid="' + s.id + '">开城迎战（守城战）</button>' : (dist <= 80 ? '<button class="btn sm primary" data-act="rescueSite" data-sid="' + s.id + '">驰援解围（城外野战）</button>' : '<button class="btn sm primary" data-act="travelTo" data-sid="' + s.id + '">火速驰援（约 ' + Math.max(1, Math.round(dist / Math.max(1, DT.sim.playerSpeed()))) + ' 日）</button>')) +
+        '</div></div>');
+    }
+
     if (tab === 'market') {
       html.push('<div class="card"><div class="row between"><span>你持有：<b class="c-gold">' + U.money(p.money) + '</b></span><span>粮草：<b>' + Math.floor(p.food || 0) + ' 石</b></span><span class="tiny muted">' + (isMine ? '本地行商税归你' : '') + '</span></div></div>');
       html.push('<div class="card" style="padding:4px 8px"><div class="tbl-scroll"><table class="tbl"><thead><tr><th>货物</th><th class="right">库存</th><th class="right">买/卖</th><th class="right">持有</th><th class="right">买卖</th></tr></thead><tbody>' +
@@ -618,9 +630,22 @@
         html.push(UI.sec('城防驻军', DT.sim.totalTroops(g) + ' 人'));
         const keys = Object.keys(p.troops || {}).filter(k => p.troops[k] > 0);
         const gkeys = Object.keys(g).filter(k => g[k] > 0);
-        html.push('<div class="card"><div class="tiny muted" style="margin-bottom:4px">调兵入城（守军）</div>' +
-          (keys.length ? keys.map(k => '<div class="li" style="padding:4px 0"><div class="grow"><b>' + esc(D.TROOPS[k].name) + '</b> <span class="tiny muted">随军 ' + p.troops[k] + ' · 驻军 ' + (g[k] || 0) + '</span></div><button class="btn xs" data-act="garTransfer" data-key="' + k + '" data-dir="in">调 5 入城</button><button class="btn xs ghost" data-act="garTransfer" data-key="' + k + '" data-dir="out">调 5 随军</button></div>').join('') : '<div class="tiny muted">麾下无兵可调。</div>') +
-          '<div class="tiny muted" style="margin-top:6px">守军可保城池不失、御敌于野；城中税收与守军无涉，却关乎存亡。</div></div>');
+        const allKs = Array.from(new Set(keys.concat(gkeys)));
+        const gn = Math.max(1, Math.round(UI._garN || 5));
+        html.push('<div class="card">' +
+          '<div class="row" style="align-items:center;gap:6px;flex-wrap:wrap">' +
+            '<span class="tiny muted">每次调兵</span><input id="gar-n" type="number" min="1" step="1" value="' + gn + '" class="m-input" style="width:92px;padding:4px 6px"><span class="tiny muted">人</span>' +
+            [5, 10, 50, 100, 500].map(n => '<button class="btn xs' + (gn === n ? ' primary' : '') + '" data-act="garSetN" data-n="' + n + '">' + n + '</button>').join('') +
+          '</div>' +
+          '<div class="tiny muted" style="margin:4px 0 4px">在下方点「入城 / 出城」按此数量调动；「全入 / 全出」一次调完该兵种；数量填大即按现有全部调动。</div>' +
+          (allKs.length ? allKs.map(k => '<div class="li" style="padding:5px 0;flex-wrap:wrap;gap:6px"><div class="grow" style="min-width:150px"><b>' + esc(D.TROOPS[k] ? D.TROOPS[k].name : k) + '</b> <span class="tiny muted">随军 ' + ((p.troops || {})[k] || 0) + ' · 驻军 ' + (g[k] || 0) + '</span></div>' +
+            '<div class="row" style="gap:4px;flex-wrap:wrap">' +
+              '<button class="btn xs" data-act="garTransfer" data-key="' + k + '" data-dir="in" ' + ((p.troops || {})[k] ? '' : 'disabled') + '>入城</button>' +
+              '<button class="btn xs ghost" data-act="garTransfer" data-key="' + k + '" data-dir="out" ' + ((g[k] || 0) > 0 ? '' : 'disabled') + '>出城</button>' +
+              '<button class="btn xs ghost" data-act="garTransfer" data-key="' + k + '" data-dir="in" data-n="all" ' + ((p.troops || {})[k] ? '' : 'disabled') + '>全入</button>' +
+              '<button class="btn xs ghost" data-act="garTransfer" data-key="' + k + '" data-dir="out" data-n="all" ' + ((g[k] || 0) > 0 ? '' : 'disabled') + '>全出</button>' +
+            '</div></div>').join('') : '<div class="tiny muted">麾下无兵可调。</div>') +
+          '<div class="tiny muted" style="margin-top:6px">守军可保城池不失、御敌于野；敌军围城时，城中守军与你的部曲共同支撑城防。</div></div>');
 
         // 地方官
         const aps = DT.sim.officeAt(s.id);
